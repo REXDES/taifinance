@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { amountCents, belongsToSeller, compositionCheck, normalizeFinanceSale, normalizeOrder, summarizeAgenda } from '../supabase/functions/_shared/nectaReceivables.ts';
+
+assert.equal(amountCents(null), null);
+assert.equal(amountCents(''), null);
+assert.equal(belongsToSeller({ seller: { id: 'other' } }, 'daniel'), false);
+assert.equal(belongsToSeller({ seller: { id: 'daniel' } }, 'daniel'), true);
+const order = normalizeOrder({ id: 'o1', saleId: 's1', installmentNumber: 2, grossAmount: 5000000, liquidAmount: 4969083, status: 'paid' }, 'm1', '2026-11-30');
+assert.equal(order.installment_number, 2);
+assert.equal(order.net_cents, 4969083);
+assert.equal(normalizeOrder({ saleId: 's1' }, 'm1', '2026-11-30').installment_number, null);
+assert.equal(compositionCheck([order], 4969083, true).verified, true);
+assert.equal(compositionCheck([order], 4969083, false).verified, false);
+assert.equal(compositionCheck([order], 4969084, true).difference_cents, 1);
+const sale = normalizeFinanceSale({ id: 's1', installments: 10, status: 'paid', liquidAmount: 10000000 }, [order]);
+assert.equal(sale.known_settled_cents, 4969083);
+assert.equal(sale.remaining_cents, null, 'A paid sale and a partial history must not imply the remaining balance.');
+assert.equal(normalizeFinanceSale({ id: 's1', liquidAmount: 100, royaltyAmount: 2 }, []).net_cents, 98);
+const agenda = summarizeAgenda([{ datePayment: '2026-12-04', grossAmountCents: 718099, feeAmountCents: 2082, netAmountCents: 716017 }, { datePayment: '2026-12-09', grossAmountCents: 994291, feeAmountCents: 7689, netAmountCents: 986602 }]);
+assert.equal(agenda.months[0].gross_cents, 1712390);
+assert.equal(agenda.months[0].net_cents, 1702619);
+assert.equal(agenda.months[0].fee_cents, 9771);
+console.log('Necta: company isolation, exact cents, proven composition and unknown installment/balance checks passed.');

@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { TrendingUp, TrendingDown, ArrowRightLeft, FileDown, RefreshCw, Search } from 'lucide-react';
+import { TrendingUp, TrendingDown, ArrowRightLeft, FileDown, RefreshCw, Search, CalendarDays } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
@@ -21,6 +21,8 @@ import TagBadges from './TagBadges';
 import { fetchTagsForRecords, findRecordIdsByTags } from '@/hooks/useFinanceTags';
 import { NectaCategoryCell } from './NectaCategoryCell';
 import { NectaBatchSalesDrawer } from './NectaBatchSalesDrawer';
+import { NectaSettlementDrawer } from './NectaSettlementDrawer';
+import { NectaReceivablesDrawer } from './NectaReceivablesDrawer';
 import { parseLocalDate } from '@/lib/dateUtils';
 
 interface StatementPageProps { companyId: string; }
@@ -36,6 +38,11 @@ export function StatementPage({ companyId }: StatementPageProps) {
   const [endDate, setEndDate] = useState('');
   const [filterTagIds, setFilterTagIds] = useState<string[]>([]);
   const [selectedBatchEntry, setSelectedBatchEntry] = useState<StatementEntry | null>(null);
+  const [selectedSettlementEntry, setSelectedSettlementEntry] = useState<StatementEntry | null>(null);
+  const [agendaOpen, setAgendaOpen] = useState(false);
+  useEffect(() => {
+    setSelectedBatchEntry(null); setSelectedSettlementEntry(null); setAgendaOpen(false);
+  }, [companyId, selectedAccountId]);
 
   // Atualiza o espelho da conta Necta (saldo e movimentações) sob demanda.
   const handleSyncNecta = async () => {
@@ -224,11 +231,16 @@ export function StatementPage({ companyId }: StatementPageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Extrato</h1>
           <p className="text-muted-foreground">Filtre por conta ou categoria/subcategoria para visualizar movimentações</p>
         </div>
+        {account?.is_mirror && (
+          <Button variant="outline" onClick={() => setAgendaOpen(true)}>
+            <CalendarDays className="w-4 h-4 mr-2" /> Recebíveis de cartão
+          </Button>
+        )}
         {account?.is_mirror && (
           <Button variant="outline" disabled={syncingNecta} onClick={handleSyncNecta} className="flex items-center gap-2">
             <RefreshCw className={`w-4 h-4 ${syncingNecta ? 'animate-spin' : ''}`} /> Atualizar <PaymentsBrandName />
@@ -379,6 +391,11 @@ export function StatementPage({ companyId }: StatementPageProps) {
                               <Search className="w-3 h-3 mr-1" /> Ver vendas
                             </Button>
                           )}
+                          {e.source === 'necta' && e.eventKind === 'bank_transfer' && (
+                            <Button variant="ghost" size="sm" className="h-auto min-h-6 px-2 text-xs text-info whitespace-normal text-left" onClick={() => setSelectedSettlementEntry(e)}>
+                              <Search className="w-3 h-3 mr-1 shrink-0" /> Ver composição do repasse
+                            </Button>
+                          )}
                         </div>
                         <TagBadges tags={rowTags[e.id]} className="mt-1 ml-6" />
                       </TableCell>
@@ -417,6 +434,8 @@ export function StatementPage({ companyId }: StatementPageProps) {
         entry={selectedBatchEntry}
         onClose={() => setSelectedBatchEntry(null)}
       />
+      <NectaSettlementDrawer key={`${companyId}:${selectedSettlementEntry?.id ?? 'none'}`} companyId={companyId} entry={selectedSettlementEntry} onClose={() => setSelectedSettlementEntry(null)} onAgenda={() => { setSelectedSettlementEntry(null); setAgendaOpen(true); }} />
+      <NectaReceivablesDrawer key={companyId} companyId={companyId} open={agendaOpen} onClose={() => setAgendaOpen(false)} />
     </div>
   );
 }

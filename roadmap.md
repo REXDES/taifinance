@@ -1,5 +1,10 @@
 # Roadmap — Cobrança em um só lugar + Vendas/Recebimentos
 
+- [x] Consulta de composição dos repasses com conferência de vínculo direto e total em centavos; aviso quando não comprovada.
+- [x] Agenda antecipável ao vivo por mês e consulta de vendas, sem estimar parcelas ou saldo restante não informados.
+- [x] Validar agenda real do Daniel, repasse de R$ 49.690,83, datas inválidas e telas no computador/celular.
+- [ ] Comprovar vendas/parcelas do repasse de R$ 49.690,83 e saldo restante por venda — depende da Pagando.net fornecer romaneio e vínculo/saldo por venda; consultas oficiais retornaram sem esses dados.
+
 - [x] Fase 1 — Configuração de Módulos (nome, logo, cor) no modo administrativo
 - [x] Fase 2 — Nomes: gateway com nome configurável, Pagadores, Vendas/Recebimentos, Log de Mensagens
 - [x] Fase 3 — Perfil único da empresa (Cadastro em Configurações da Empresa)

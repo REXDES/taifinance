@@ -12,3 +12,5 @@
 - Reconciliation edits reuse the persisted suggested description and create categories inline through the existing catalog hook so the bank history is preserved and selectors refresh without navigation.
 - Protected workspaces remain mounted during session recovery when a user is still present so long-running imports are not interrupted.
 - Pagando.net (Necta) movements and balances are queried live via `necta-api` (`list_movements`) with short in-memory caching; Tai Finance only persists user-applied classifications (`necta_classifications`) keyed by `(company_id, necta_ref_type, necta_ref_id)`.
+- Pagando.net composition and agenda remain subviews of the statement permission; server reads revalidate company/seller ownership, preserve unknown installment/balance values, and prove a repasse only with a direct provider reference plus an exact-cent total because date/amount matches and paid sales do not prove bank settlement.
+- The receivables agenda uses only the read-only anticipation simulation and labels its discounted net separately from the scheduled gross because simulation fees are not ordinary settlement fees.

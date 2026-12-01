@@ -1,15 +1,21 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { receivablesAgenda, settlementComposition } from './finance.ts';
 import {
   companyCredentials, marketplaceCreds, nectaBaseUrl, nectaRequest, nectaToken, provisionSellerCredentials,
   saveCompanyCredentials, sellerCredentials,
 } from '../_shared/nectaSeller.ts';
 import { syncCompanyLedger } from '../_shared/nectaLedger.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
-};
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}, 'Data inválida');
+const financeReadSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('receivables_agenda'), company_id: z.string().uuid(), start_date: isoDate, end_date: isoDate, force_refresh: z.boolean().optional() }),
+  z.object({ action: z.literal('banking_settlement_composition'), company_id: z.string().uuid(), date: isoDate, ref_id: z.string().min(1).max(500), force_refresh: z.boolean().optional() }),
+]);
 
 const hashPublicToken = async (token: string) => {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
@@ -131,6 +137,33 @@ Deno.serve(async (req) => {
 
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     const input = await req.json();
+
+    if (input?.action === 'receivables_agenda' || input?.action === 'banking_settlement_composition') {
+      const parsed = financeReadSchema.safeParse(input);
+      if (!parsed.success) return json({ error: 'Empresa, período ou movimentação inválidos.' }, 400);
+      const value = parsed.data;
+      if (!(await hasCompanyAccess(value.company_id))) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+      if (value.action === 'receivables_agenda') {
+        const span = new Date(`${value.end_date}T00:00:00Z`).getTime() - new Date(`${value.start_date}T00:00:00Z`).getTime();
+        if (span < 0 || span > 2 * 366 * 86400000) return json({ error: 'Selecione um período de até dois anos.' }, 400);
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+        if (value.start_date <= today) return json({ error: 'A agenda antecipável deve iniciar a partir de amanhã.' }, 400);
+      }
+      const { data: establishment, error: establishmentError } = await admin.from('necta_establishments')
+        .select('necta_establishment_id').eq('company_id', value.company_id)
+        .not('necta_establishment_id', 'is', null).order('is_own_profile', { ascending: false })
+        .order('updated_at', { ascending: false }).limit(1).maybeSingle();
+      if (establishmentError) throw establishmentError;
+      if (!establishment?.necta_establishment_id) return json({ error: 'Esta empresa não possui estabelecimento Pagando.net vinculado.' }, 400);
+      const key = JSON.stringify(value);
+      const hit = liveCache.get(key);
+      if (!value.force_refresh && hit && hit.expiresAt > Date.now()) return json({ ok: true, ...(hit.payload as object) });
+      const payload = value.action === 'receivables_agenda'
+        ? await receivablesAgenda(establishment.necta_establishment_id, value.start_date, value.end_date)
+        : await settlementComposition(establishment.necta_establishment_id, value.date, value.ref_id);
+      liveCache.set(key, { expiresAt: Date.now() + LIVE_CACHE_TTL_MS, payload });
+      return json({ ok: true, ...payload });
+    }
 
     if (input?.action === 'create_homologation_link') {
       const establishmentId = String(input?.establishment_id ?? '');

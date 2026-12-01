@@ -34,6 +34,16 @@ const extractList = (res: any): { items: any[]; total: number | null } => {
   return { items: list, total: Number.isFinite(total) ? total : null };
 };
 
+const extractStatus = (raw: any, fallback = 'unknown'): string => {
+  if (!raw) return fallback;
+  if (typeof raw === 'string') return raw.toLowerCase();
+  if (typeof raw === 'object') {
+    const val = raw.name ?? raw.code ?? raw.status ?? raw.label ?? raw.value;
+    if (typeof val === 'string' && val.trim()) return val.toLowerCase();
+  }
+  return fallback;
+};
+
 const normalizeSale = (s: any) => {
   const gross = centsToBrl(s?.totalAmount ?? s?.amount ?? s?.grossAmount ?? 0);
   const netRaw = s?.liquidAmount ?? s?.netAmount;
@@ -44,7 +54,7 @@ const normalizeSale = (s: any) => {
   const payerName = s?.customer?.name ?? s?.payer?.name ?? s?.buyerName ?? null;
   const payerDoc = s?.customer?.document ?? s?.payer?.document ?? null;
   const method = String(s?.paymentMethod ?? s?.method ?? s?.type ?? '').toUpperCase();
-  const rawStatus = String(s?.status ?? '').toLowerCase();
+  const rawStatus = extractStatus(s?.status, 'unknown');
   const date = String(s?.paidAt ?? s?.saleDate ?? s?.createdAt ?? '').slice(0, 10);
   return {
     ref_type: 'sale' as const,
@@ -76,7 +86,7 @@ const normalizeSettlement = (st: any) => {
     payer_name: st?.establishmentName ? String(st.establishmentName) : null,
     payer_document: null,
     payment_method: 'SETTLEMENT',
-    status: String(st?.status ?? 'settled').toLowerCase(),
+    status: extractStatus(st?.status, 'settled'),
     gross_amount: gross,
     fee_amount: fee,
     net_amount: net,
@@ -428,12 +438,22 @@ Deno.serve(async (req) => {
       }
 
       let creds = await companyCredentials(admin, companyId);
+      let marketplaceSellerId: string | null = null;
       if (!creds) {
         const { data: est } = await admin.from('necta_establishments')
-          .select('necta_establishment_id').eq('company_id', companyId)
-          .not('necta_establishment_id', 'is', null).limit(1).maybeSingle();
+          .select('necta_establishment_id')
+          .eq('company_id', companyId)
+          .not('necta_establishment_id', 'is', null)
+          .order('is_own_profile', { ascending: false })
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
         if (est?.necta_establishment_id) {
           creds = await sellerCredentials(admin, est.necta_establishment_id);
+          if (!creds) {
+            creds = marketplaceCreds();
+            marketplaceSellerId = est.necta_establishment_id;
+          }
         }
       }
       if (!creds) {
@@ -442,7 +462,7 @@ Deno.serve(async (req) => {
           items: [],
           total: 0,
           balance: null,
-          warning: 'Esta empresa ainda não tem credencial da Pagando.net cadastrada.',
+          warning: 'Esta empresa ainda não tem estabelecimento ou credencial da Pagando.net vinculados.',
           code: 'missing_company_credentials',
         });
       }
@@ -451,6 +471,7 @@ Deno.serve(async (req) => {
       if (startDate) query.startDate = startDate;
       if (endDate) query.endDate = endDate;
       if (status) query.status = status;
+      if (marketplaceSellerId) query.sellerId = marketplaceSellerId;
 
       const warnings: string[] = [];
       const items: ReturnType<typeof normalizeSale | typeof normalizeSettlement>[] = [];
@@ -472,6 +493,7 @@ Deno.serve(async (req) => {
           const settQuery: Record<string, string | number> = { page, limit };
           if (startDate) settQuery.startDate = startDate;
           if (endDate) settQuery.endDate = endDate;
+          if (marketplaceSellerId) settQuery.sellerId = marketplaceSellerId;
           const settRes = await nectaRequest('/settlements', 'GET', undefined, settQuery, creds);
           const parsed = extractList(settRes);
           items.push(...parsed.items.map(normalizeSettlement).filter((x) => x.ref_id));
@@ -485,7 +507,8 @@ Deno.serve(async (req) => {
 
       // Tenta saldo direto da API; se não existir rota, usa resumo de vendas pagas como referência.
       let balance: { available: number; pending: number; source: 'api' | 'summary' } | null = null;
-      const directBalance = await nectaRequest('/balance', 'GET', undefined, undefined, creds).catch(() => null);
+      const balanceQuery = marketplaceSellerId ? { sellerId: marketplaceSellerId } : undefined;
+      const directBalance = await nectaRequest('/balance', 'GET', undefined, balanceQuery, creds).catch(() => null);
       if (directBalance && typeof directBalance === 'object') {
         const avail = directBalance.available ?? directBalance.availableBalance ?? directBalance.balance;
         const pend = directBalance.pending ?? directBalance.pendingBalance ?? 0;
@@ -494,7 +517,19 @@ Deno.serve(async (req) => {
         }
       }
       if (!balance) {
-        const summary = await nectaRequest('/sales/summary', 'GET', undefined, startDate && endDate ? { startDate, endDate } : undefined, creds).catch(() => null);
+        const summaryQuery: Record<string, string | number> = {};
+        if (startDate && endDate) {
+          summaryQuery.startDate = startDate;
+          summaryQuery.endDate = endDate;
+        }
+        if (marketplaceSellerId) summaryQuery.sellerId = marketplaceSellerId;
+        const summary = await nectaRequest(
+          '/sales/summary',
+          'GET',
+          undefined,
+          Object.keys(summaryQuery).length ? summaryQuery : undefined,
+          creds,
+        ).catch(() => null);
         if (summary && typeof summary === 'object') {
           const paidNet = summary.liquidAmount ?? summary.paidAmount ?? summary.totalLiquidAmount ?? summary.totalAmount;
           const pendingNet = summary.pendingAmount ?? summary.waitingAmount ?? 0;

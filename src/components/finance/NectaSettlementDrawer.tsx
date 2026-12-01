@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Search, CalendarDays } from 'lucide-react';
 
-interface CompositionResponse { orders: NectaOrder[]; sales: NectaFinanceSale[]; verified: boolean; warnings: string[]; total_cents: number | null; difference_cents: number | null }
+interface CompositionResponse { orders: NectaOrder[]; sales: NectaFinanceSale[]; verified: boolean; matched_by_schedule?: boolean; warnings: string[]; total_cents: number | null; difference_cents: number | null }
 
 export function NectaSettlementDrawer({ companyId, entry, onClose, onAgenda }: { companyId: string; entry: StatementEntry | null; onClose: () => void; onAgenda: () => void }) {
   const { user, loading: authLoading } = useAuth();
@@ -32,8 +32,10 @@ export function NectaSettlementDrawer({ companyId, entry, onClose, onAgenda }: {
       <SheetHeader><SheetTitle>Composição do repasse bancário</SheetTitle><SheetDescription>{entry && `${nectaDate(entry.date)} · Valor enviado ao domicílio bancário: ${nectaMoney(Math.round(entry.amount * 100))}`}</SheetDescription></SheetHeader>
       <div className="py-5 space-y-5">
         {query.isFetching ? <div role="status" className="flex gap-2 items-center justify-center py-12 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" />Consultando romaneio e parcelas...</div> : query.error ? <div role="alert" className="space-y-3"><p className="text-destructive">{query.error.message}</p><Button variant="outline" onClick={() => query.refetch()}>Tentar novamente</Button></div> : query.data && <>
-          <Badge variant="outline" className={query.data.verified ? 'text-success border-success' : 'text-warning border-warning'}>{query.data.verified ? 'Vínculo e total comprovados' : 'Composição não comprovada'}</Badge>
-          {query.data.warnings.map(warning => <p key={warning} className="text-sm text-warning border-l-2 border-warning pl-3">{warning}</p>)}
+          <Badge variant="outline" className={query.data.verified ? 'text-success border-success' : query.data.matched_by_schedule ? 'text-info border-info' : 'text-warning border-warning'}>
+            {query.data.verified ? 'Vínculo e total comprovados' : query.data.matched_by_schedule ? 'Composição conciliada por vencimento D+30' : 'Composição não comprovada'}
+          </Badge>
+          {query.data.warnings.map(warning => <p key={warning} className={`text-sm border-l-2 pl-3 ${query.data.matched_by_schedule ? 'text-muted-foreground border-info' : 'text-warning border-warning'}`}>{warning}</p>)}
           {query.data.orders.length > 0 && <>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-y py-4"><div><dt className="text-sm text-muted-foreground">Líquido das ordens retornadas</dt><dd className="font-bold text-xl">{nectaMoney(query.data.total_cents)}</dd></div><div><dt className="text-sm text-muted-foreground">Diferença para o repasse</dt><dd className="font-bold text-xl">{nectaMoney(query.data.difference_cents)}</dd></div></dl>
             <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Cliente / venda de origem</TableHead><TableHead>Parcela</TableHead><TableHead className="text-right">Bruto</TableHead><TableHead className="text-right">Taxas</TableHead><TableHead className="text-right">Líquido</TableHead><TableHead><span className="sr-only">Detalhar venda</span></TableHead></TableRow></TableHeader>

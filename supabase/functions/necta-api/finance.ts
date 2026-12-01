@@ -1,5 +1,5 @@
 import { marketplaceCreds, nectaRequest } from '../_shared/nectaSeller.ts';
-import { amountCents, belongsToSeller, compositionCheck, normalizeFinanceSale, normalizeOrder, providerList, summarizeAgenda } from '../_shared/nectaReceivables.ts';
+import { amountCents, belongsToSeller, compositionCheck, matchD30Installments, normalizeFinanceSale, normalizeOrder, providerList, summarizeAgenda } from '../_shared/nectaReceivables.ts';
 
 const read = (path: string, query?: Record<string, unknown>) =>
   nectaRequest(path, 'GET', undefined, query, marketplaceCreds(), false);
@@ -87,7 +87,25 @@ export async function settlementComposition(sellerId: string, date: string, refI
     if (explicitBatchId) return String(merchant.parent_id) === explicitBatchId;
     return merchant.payment_date === date && amountCents(merchant.netAmount ?? merchant.liquidAmount ?? merchant.amount) === expected;
   });
-  if (candidates.length !== 1) return { orders: [], sales: [], expected_cents: expected, verified: false, warnings: [candidates.length ? 'Mais de um romaneio corresponde ao valor e à data; vínculo não confirmado.' : 'A Pagando.net não retornou romaneio vinculado a este repasse. Não é possível comprovar as vendas e parcelas que o compõem.'] };
+  if (candidates.length !== 1) {
+    if (candidates.length === 0) {
+      const allSales = await pages('/sales', { sellerId }, warnings).catch(() => []);
+      const d30 = matchD30Installments(allSales, sellerId, date, expected);
+      if (d30) {
+        return {
+          orders: d30.orders,
+          sales: d30.sales,
+          expected_cents: expected,
+          total_cents: d30.total_cents,
+          difference_cents: d30.difference_cents,
+          verified: false,
+          matched_by_schedule: true,
+          warnings: ['Composição conciliada automaticamente pelo vencimento D+30 das vendas aprovadas (o gateway não disponibilizou romaneio oficial para este repasse).'],
+        };
+      }
+    }
+    return { orders: [], sales: [], expected_cents: expected, verified: false, matched_by_schedule: false, warnings: [candidates.length ? 'Mais de um romaneio corresponde ao valor e à data; vínculo não confirmado.' : 'A Pagando.net não retornou romaneio vinculado a este repasse. Não é possível comprovar as vendas e parcelas que o compõem.'] };
+  }
   const orders = await merchantOrders(candidates[0]);
   const sales = [];
   for (const id of [...new Set(orders.map(order => order.sale_id).filter(Boolean))].slice(0, 100)) {

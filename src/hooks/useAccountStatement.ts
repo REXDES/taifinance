@@ -128,7 +128,7 @@ export function useAccountStatement(
           }
         }
 
-        let runningBal = 0;
+        let runningBal = Number.isFinite(Number(fnData?.opening_balance)) ? Number(fnData.opening_balance) : 0;
         let mirrorEntries: StatementEntry[] = rawItems.map((row) => {
           if (row.balance !== null && Number.isFinite(row.balance)) {
             runningBal = row.balance;

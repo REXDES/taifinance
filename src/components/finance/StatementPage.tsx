@@ -332,14 +332,14 @@ export function StatementPage({ companyId }: StatementPageProps) {
                 </CardContent>
               </Card>
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Disponível p/ Antecipar</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Agenda a Receber de Cartão</CardTitle></CardHeader>
                 <CardContent>
                   <div className="text-xl font-bold text-sky-600">
                     {nectaBalance.anticipation_available !== null && nectaBalance.anticipation_available !== undefined
                       ? formatCurrency(nectaBalance.anticipation_available)
                       : formatCurrency(0)}
                   </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">Recebíveis futuros elegíveis</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Recebíveis futuros consolidados</p>
                 </CardContent>
               </Card>
               <Card>

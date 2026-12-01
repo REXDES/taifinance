@@ -89,3 +89,102 @@ export function compositionCheck(orders: ReturnType<typeof normalizeOrder>[], ex
     ? orders.reduce((sum, order) => sum + (order.net_cents ?? 0), 0) : null;
   return { total_cents: total, difference_cents: total === null ? null : expected - total, verified: directLink && total === expected };
 }
+
+function addDaysIso(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function diffDaysIso(a: string, b: string): number {
+  const msA = new Date(`${a}T12:00:00Z`).getTime();
+  const msB = new Date(`${b}T12:00:00Z`).getTime();
+  return Math.round((msA - msB) / 86_400_000);
+}
+
+export interface D30Candidate {
+  sale: any;
+  order: ReturnType<typeof normalizeOrder>;
+  dayDelta: number;
+}
+
+// Matches credit-card installments maturing around settlementDate (D+30 * k, window -3..+4 days)
+// whose net sum matches expectedCents within cent-rounding tolerance.
+export function matchD30Installments(sales: any[], sellerId: string, settlementDate: string, expectedCents: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(settlementDate) || expectedCents <= 0) return null;
+  const candidates: D30Candidate[] = [];
+
+  for (const sale of sales) {
+    if (!belongsToSeller(sale, sellerId)) continue;
+    if (statusName(sale?.status) !== 'paid') continue;
+    if (String(sale?.paymentMethod ?? '').toLowerCase() !== 'credit_card') continue;
+    const saleDate = String(sale?.saleDate ?? sale?.createdAt ?? '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(saleDate) || saleDate >= settlementDate) continue;
+
+    const installments = Math.max(1, Number(sale?.installments) || 1);
+    const grossTotal = amountCents(sale?.totalAmount);
+    const liquidRaw = amountCents(sale?.liquidAfterSplits ?? sale?.liquidAmount);
+    const royalty = amountCents(sale?.royaltyAmount) ?? 0;
+    const netTotal = liquidRaw === null ? null : liquidRaw - royalty;
+    if (netTotal === null || netTotal <= 0) continue;
+
+    for (let k = 1; k <= installments; k++) {
+      const maturity = addDaysIso(saleDate, k * 30);
+      const delta = diffDaysIso(settlementDate, maturity);
+      if (delta >= -3 && delta <= 4) {
+        const netCents = Math.round(netTotal / installments);
+        const grossCents = grossTotal !== null ? Math.round(grossTotal / installments) : null;
+        const feeCents = grossCents !== null ? grossCents - netCents : null;
+        candidates.push({
+          sale,
+          dayDelta: Math.abs(delta),
+          order: {
+            id: `d30:${sale.id}:${k}`,
+            sale_id: String(sale.id ?? ''),
+            merchant_settlement_id: '',
+            date: settlementDate,
+            installment_number: k,
+            gross_cents: grossCents,
+            fee_cents: feeCents,
+            net_cents: netCents,
+            status: 'settled_d30',
+          },
+        });
+        break;
+      }
+    }
+  }
+
+  if (!candidates.length || candidates.length > 24) return null;
+
+  let best: { chosen: D30Candidate[]; diff: number; deltaSum: number } | null = null;
+  const maxSubset = Math.min(candidates.length, 10);
+
+  const search = (idx: number, chosen: D30Candidate[], sum: number, deltaSum: number) => {
+    if (chosen.length > 0) {
+      const diff = Math.abs(expectedCents - sum);
+      const tolerance = Math.min(5, chosen.length * 2);
+      if (diff <= tolerance) {
+        if (!best || diff < best.diff || (diff === best.diff && deltaSum < best.deltaSum)) {
+          best = { chosen: [...chosen], diff, deltaSum };
+        }
+      }
+    }
+    if (chosen.length >= maxSubset || idx >= candidates.length) return;
+    if (sum > expectedCents + 5) return;
+    for (let i = idx; i < candidates.length; i++) {
+      const c = candidates[i];
+      chosen.push(c);
+      search(i + 1, chosen, sum + (c.order.net_cents ?? 0), deltaSum + c.dayDelta);
+      chosen.pop();
+    }
+  };
+
+  search(0, [], 0, 0);
+  if (!best) return null;
+  const matched = best as { chosen: D30Candidate[]; diff: number; deltaSum: number };
+  const orders = matched.chosen.map(c => c.order);
+  const matchedSales = matched.chosen.map(c => normalizeFinanceSale(c.sale, orders));
+  const total_cents = orders.reduce((s, o) => s + (o.net_cents ?? 0), 0);
+  return { orders, sales: matchedSales, total_cents, difference_cents: expectedCents - total_cents };
+}

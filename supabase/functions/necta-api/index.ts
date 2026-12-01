@@ -628,11 +628,20 @@ Deno.serve(async (req) => {
         date_from: startDate || defaultFromIso,
         date_to: endDate || todayIso,
       };
+      const localToday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+      const agendaFromDate = new Date(`${localToday}T12:00:00Z`);
+      agendaFromDate.setUTCDate(agendaFromDate.getUTCDate() + 1);
+      const agendaToDate = new Date(agendaFromDate);
+      agendaToDate.setUTCFullYear(agendaToDate.getUTCFullYear() + 1);
+      const agendaFrom = agendaFromDate.toISOString().slice(0, 10);
+      const agendaTo = agendaToDate.toISOString().slice(0, 10);
 
-      const [stmtRes, balRes] = await Promise.all([
+      const [stmtRes, balRes, simRes] = await Promise.all([
         nectaRequest(`/banking/establishments/${sellerId}/statement`, 'GET', undefined, stmtQuery, creds)
           .catch((e) => ({ _error: (e as Error).message })),
         nectaRequest(`/banking/establishments/${sellerId}/balance`, 'GET', undefined, undefined, creds)
+          .catch(() => null),
+        nectaRequest(`/sellers/${sellerId}/anticipations/simulate`, 'POST', { dateSince: agendaFrom, dateUntil: agendaTo }, undefined, creds, false)
           .catch(() => null),
       ]);
 
@@ -654,6 +663,9 @@ Deno.serve(async (req) => {
                 : [];
 
       let anticipationAvailable: number | null = null;
+      if (simRes && typeof simRes === 'object' && Number.isFinite(Number((simRes as any).totalGrossAmountCents))) {
+        anticipationAvailable = centsToBrl(Number((simRes as any).totalGrossAmountCents));
+      }
 
       const items = rawList.flatMap((row: any, idx: number) => {
         const rawDate = String(row?.occurred_at ?? row?.date ?? row?.createdAt ?? row?.created_at ?? row?.transactionDate ?? row?.releaseDate ?? '');
@@ -662,12 +674,6 @@ Deno.serve(async (req) => {
         const time = timeMatch ? timeMatch[1] : null;
         const rawAmount = Number(row?.amount ?? row?.value ?? row?.netAmount ?? 0);
         const dir = String(row?.direction ?? row?.operation ?? row?.nature ?? '').toLowerCase();
-        const direction: 'in' | 'out' | 'neutral' =
-          dir === 'neutral'
-            ? 'neutral'
-            : (rawAmount < 0 || dir === 'debit' || dir === 'out' || dir === 'd')
-              ? 'out'
-              : 'in';
         const amount = Math.abs(centsToBrl(rawAmount));
         const desc = String(row?.description ?? row?.title ?? row?.label ?? row?.typeDescription ?? row?.history ?? '').trim();
         const mtype = String(row?.movement_type ?? row?.type ?? '').trim();
@@ -675,13 +681,21 @@ Deno.serve(async (req) => {
 
         // Saneamento: "Saldo disponível para antecipação" é limite informativo de recebíveis futuros, não entrada de caixa.
         if (combinedLower.includes('antecipacao') && combinedLower.includes('saldo')) {
-          anticipationAvailable = amount;
+          if (anticipationAvailable === null) anticipationAvailable = amount;
           return [];
         }
         // Saneamento: "Saldo Acumulado no dia" (ou neutral de saldo) é apenas posição estática, não movimentação.
-        if (combinedLower.includes('saldo acumulado') || (direction === 'neutral' && combinedLower.includes('saldo'))) {
+        if (combinedLower.includes('saldo acumulado') || (dir === 'neutral' && combinedLower.includes('saldo'))) {
           return [];
         }
+
+        const isSalesInflow = combinedLower.includes('transacoes do dia') || combinedLower.includes('recebimentos') || combinedLower.includes('venda');
+        const direction: 'in' | 'out' | 'neutral' =
+          dir === 'neutral'
+            ? (isSalesInflow ? 'in' : 'neutral')
+            : (rawAmount < 0 || dir === 'debit' || dir === 'out' || dir === 'd')
+              ? 'out'
+              : 'in';
 
         const description = desc && mtype && desc.toLowerCase() !== mtype.toLowerCase()
           ? `${mtype} — ${desc}`
@@ -753,9 +767,14 @@ Deno.serve(async (req) => {
         balance = { available: 0, blocked: 0, total: 0, anticipation_available: anticipationAvailable };
       }
 
+      const periodNet = items.reduce((sum, it) => sum + (it.direction === 'in' ? it.amount : it.direction === 'out' ? -it.amount : 0), 0);
+      const includesToday = !endDate || endDate >= localToday;
+      const openingBalance = balance && includesToday ? Number((balance.available - periodNet).toFixed(2)) : 0;
+
       const payload = {
         items,
         balance,
+        opening_balance: openingBalance,
         seller_id: sellerId,
         warning: warnings.length ? warnings.join(' · ') : null,
       };

@@ -551,6 +551,140 @@ Deno.serve(async (req) => {
       return json({ ok: true, cached: false, ...payload });
     }
 
+    // ------------------------------------------- extrato bancário ao vivo Pagando.net
+    if (input?.action === 'banking_statement') {
+      const companyId = String(input?.company_id ?? '');
+      if (!companyId) return json({ error: 'company_id é obrigatório' }, 400);
+      if (!(await hasCompanyAccess(companyId))) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+
+      const startDate = typeof input?.start_date === 'string' && input.start_date ? input.start_date.slice(0, 10) : undefined;
+      const endDate = typeof input?.end_date === 'string' && input.end_date ? input.end_date.slice(0, 10) : undefined;
+      const forceRefresh = Boolean(input?.force_refresh);
+
+      const cacheKey = `banking_statement:${companyId}:${startDate ?? ''}:${endDate ?? ''}`;
+      if (!forceRefresh) {
+        const hit = liveCache.get(cacheKey);
+        if (hit && hit.expiresAt > Date.now()) {
+          return json({ ok: true, cached: true, ...(hit.payload as Record<string, unknown>) });
+        }
+      }
+
+      const { data: est } = await admin.from('necta_establishments')
+        .select('necta_establishment_id')
+        .eq('company_id', companyId)
+        .not('necta_establishment_id', 'is', null)
+        .order('is_own_profile', { ascending: false })
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const sellerId = est?.necta_establishment_id ?? null;
+      if (!sellerId) {
+        return json({
+          ok: true,
+          items: [],
+          balance: null,
+          warning: 'Esta empresa ainda não possui estabelecimento homologado vinculado à Pagando.net.',
+        });
+      }
+
+      const creds = marketplaceCreds();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const defaultFromIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const stmtQuery: Record<string, string | number> = {
+        date_from: startDate || defaultFromIso,
+        date_to: endDate || todayIso,
+      };
+
+      const [stmtRes, balRes] = await Promise.all([
+        nectaRequest(`/banking/establishments/${sellerId}/statement`, 'GET', undefined, stmtQuery, creds)
+          .catch((e) => ({ _error: (e as Error).message })),
+        nectaRequest(`/banking/establishments/${sellerId}/balance`, 'GET', undefined, undefined, creds)
+          .catch(() => null),
+      ]);
+
+      const warnings: string[] = [];
+      if (stmtRes && typeof stmtRes === 'object' && '_error' in stmtRes) {
+        warnings.push(`Extrato: ${(stmtRes as { _error: string })._error}`);
+      }
+
+      const rawList: any[] = Array.isArray(stmtRes)
+        ? stmtRes
+        : Array.isArray(stmtRes?.data)
+          ? stmtRes.data
+          : Array.isArray(stmtRes?.items)
+            ? stmtRes.items
+            : Array.isArray(stmtRes?.statement)
+              ? stmtRes.statement
+              : Array.isArray(stmtRes?.transactions)
+                ? stmtRes.transactions
+                : [];
+
+      const items = rawList.map((row: any, idx: number) => {
+        const rawDate = String(row?.occurred_at ?? row?.date ?? row?.createdAt ?? row?.created_at ?? row?.transactionDate ?? row?.releaseDate ?? '');
+        const date = rawDate ? rawDate.slice(0, 10) : new Date().toISOString().slice(0, 10);
+        const rawAmount = Number(row?.amount ?? row?.value ?? row?.netAmount ?? 0);
+        const dir = String(row?.direction ?? row?.operation ?? row?.nature ?? '').toLowerCase();
+        const direction: 'in' | 'out' | 'neutral' =
+          dir === 'neutral'
+            ? 'neutral'
+            : (rawAmount < 0 || dir === 'debit' || dir === 'out' || dir === 'd')
+              ? 'out'
+              : 'in';
+        const amount = Math.abs(centsToBrl(rawAmount));
+        const desc = String(row?.description ?? row?.title ?? row?.label ?? row?.typeDescription ?? row?.history ?? '').trim();
+        const mtype = String(row?.movement_type ?? row?.type ?? '').trim();
+        const description = desc && mtype && desc.toLowerCase() !== mtype.toLowerCase()
+          ? `${mtype} — ${desc}`
+          : (desc || mtype || 'Movimentação Pagando.net');
+        const rawBal = row?.balance_after ?? row?.balance ?? row?.runningBalance ?? row?.accumulatedBalance ?? row?.after_balance;
+        const balanceVal = rawBal !== undefined && rawBal !== null && Number.isFinite(Number(rawBal))
+          ? centsToBrl(Number(rawBal))
+          : null;
+        const refId = String(
+          row?.movement_id ?? row?.id ?? row?.transactionId ?? row?.statementId ?? `${date}:${direction}:${Math.round(amount * 100)}:${description.slice(0, 40)}:${idx}`
+        );
+        return {
+          ref_id: refId,
+          date,
+          description,
+          direction,
+          amount,
+          balance: balanceVal,
+        };
+      }).filter((it) => {
+        if (startDate && it.date < startDate) return false;
+        if (endDate && it.date > endDate) return false;
+        return true;
+      });
+
+      // Ordena cronologicamente (mais antigo -> mais recente) para o extrato
+      items.sort((a, b) => a.date.localeCompare(b.date));
+
+      let balance: { available: number; blocked: number; total: number } | null = null;
+      if (balRes && typeof balRes === 'object') {
+        const availRaw = balRes.available_balance ?? balRes.availableBalance ?? balRes.available ?? balRes.total_balance ?? balRes.balance;
+        const blockedRaw = balRes.blocked_balance ?? balRes.blockedBalance ?? balRes.blocked ?? 0;
+        const totalRaw = balRes.total_balance ?? balRes.totalBalance ?? availRaw;
+        if (Number.isFinite(Number(availRaw))) {
+          balance = {
+            available: centsToBrl(Number(availRaw)),
+            blocked: centsToBrl(Number(blockedRaw) || 0),
+            total: centsToBrl(Number(totalRaw) || Number(availRaw)),
+          };
+        }
+      }
+
+      const payload = {
+        items,
+        balance,
+        seller_id: sellerId,
+        warning: warnings.length ? warnings.join(' · ') : null,
+      };
+      liveCache.set(cacheKey, { expiresAt: Date.now() + LIVE_CACHE_TTL_MS, payload });
+      return json({ ok: true, cached: false, ...payload });
+    }
+
     // ------------------------------------------------------------ proxy genérico
     const { path, method = 'GET', body, query, establishment_id, company_id } = input ?? {};
     if (typeof path !== 'string' || !path.startsWith('/')) return json({ error: 'path deve iniciar com /' }, 400);

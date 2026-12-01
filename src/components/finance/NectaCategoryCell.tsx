@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { categorizeNectaEntry, type NectaLedgerEntry } from '@/hooks/useNectaLedger';
+import { supabase } from '@/integrations/supabase/client';
 import type { TransactionCategory } from '@/hooks/useTransactionCategories';
 
 interface Props {
@@ -31,13 +31,20 @@ export function NectaCategoryCell({
   const save = async (nextCategory: string, nextSubcategory: string) => {
     setSaving(true);
     try {
-      const entry = {
-        id: entryId, company_id: companyId, description, counterparty: counterparty ?? null,
-      } as NectaLedgerEntry;
-      await categorizeNectaEntry(entry, nextCategory || null, nextSubcategory || null);
-      toast.success('Lançamento categorizado', {
-        description: 'Lançamentos parecidos serão categorizados automaticamente.',
-      });
+      const { error } = await supabase
+        .from('necta_classifications')
+        .upsert(
+          {
+            company_id: companyId,
+            necta_ref_type: 'statement',
+            necta_ref_id: entryId,
+            category_id: nextCategory || null,
+            subcategory_id: nextSubcategory || null,
+          },
+          { onConflict: 'company_id,necta_ref_type,necta_ref_id' }
+        );
+      if (error) throw error;
+      toast.success('Lançamento categorizado');
       onSaved?.();
     } catch (error: any) {
       toast.error('Erro ao categorizar', { description: error.message });

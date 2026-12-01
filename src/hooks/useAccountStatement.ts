@@ -7,7 +7,7 @@ export interface StatementEntry {
   id: string;
   date: string;
   description: string;
-  type: 'income' | 'expense' | 'transfer_in' | 'transfer_out';
+  type: 'income' | 'expense' | 'transfer_in' | 'transfer_out' | 'neutral';
   amount: number;
   balance: number;
   category?: string;
@@ -21,6 +21,12 @@ export interface StatementEntry {
   categorySource?: string | null;
 }
 
+export interface NectaBankingBalance {
+  available: number;
+  blocked: number;
+  total: number;
+}
+
 export function useAccountStatement(
   accountId: string | null,
   startDate?: string,
@@ -31,20 +37,26 @@ export function useAccountStatement(
 ) {
   const [entries, setEntries] = useState<StatementEntry[]>([]);
   const [account, setAccount] = useState<{ id: string; name: string; initial_balance: number; is_mirror?: boolean } | null>(null);
+  const [nectaBalance, setNectaBalance] = useState<NectaBankingBalance | null>(null);
+  const [nectaWarning, setNectaWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
 
   const hasFilter = !!accountId || !!categoryId || !!subcategoryId;
 
-  const fetchStatement = useCallback(async () => {
+  const fetchStatement = useCallback(async (forceRefresh = false) => {
     if (!hasFilter) {
       setEntries([]);
       setAccount(null);
+      setNectaBalance(null);
+      setNectaWarning(null);
       setLoading(false);
       return;
     }
 
     setLoading(true);
+    setNectaBalance(null);
+    setNectaWarning(null);
 
     try {
       // If filtering by account, fetch account info
@@ -57,53 +69,88 @@ export function useAccountStatement(
           .single();
         if (accountError) throw accountError;
         setAccount(accountData as any);
-        mirrorAccount = (accountData as any)?.source === 'necta';
+        mirrorAccount = (accountData as any)?.source === 'necta' || !!(accountData as any)?.is_mirror;
       } else {
         setAccount(null);
       }
 
-      // Conta espelho da Necta: o extrato vem das movimentações informadas pela Necta.
+      // Conta Pagando.net (Necta): consulta ao vivo o extrato bancário oficial + classificações salvas.
       if (mirrorAccount) {
-        let mirrorQuery = (supabase as any)
-          .from('necta_ledger_entries')
-          .select('*, category:transaction_categories(name), subcategory:transaction_subcategories(name)')
-          .eq('account_id', accountId)
-          .order('date', { ascending: true });
-        if (startDate) mirrorQuery = mirrorQuery.gte('date', startDate);
-        if (endDate) mirrorQuery = mirrorQuery.lte('date', endDate);
-        if (categoryId) mirrorQuery = mirrorQuery.eq('category_id', categoryId);
-        if (subcategoryId) mirrorQuery = mirrorQuery.eq('subcategory_id', subcategoryId);
+        if (!companyId) {
+          setEntries([]);
+          setLoading(false);
+          return;
+        }
+        const { data: fnData, error: fnError } = await supabase.functions.invoke('necta-api', {
+          body: {
+            action: 'banking_statement',
+            company_id: companyId,
+            start_date: startDate || undefined,
+            end_date: endDate || undefined,
+            force_refresh: forceRefresh,
+          },
+        });
+        if (fnError) throw fnError;
+        if (fnData?.error) throw new Error(fnData.error);
 
-        const { data: mirrorRows, error: mirrorError } = await mirrorQuery;
-        if (mirrorError) throw mirrorError;
+        setNectaBalance((fnData?.balance ?? null) as NectaBankingBalance | null);
+        setNectaWarning(fnData?.warning ?? null);
 
-        let mirrorBalance = 0;
-        if (startDate) {
-          const { data: prior } = await (supabase as any)
-            .from('necta_ledger_entries')
-            .select('amount, direction').eq('account_id', accountId).lt('date', startDate);
-          (prior ?? []).forEach((row: any) => {
-            mirrorBalance += row.direction === 'out' ? -Number(row.amount) : Number(row.amount);
-          });
+        const rawItems: Array<{
+          ref_id: string;
+          date: string;
+          description: string;
+          direction: 'in' | 'out' | 'neutral';
+          amount: number;
+          balance: number | null;
+        }> = fnData?.items ?? [];
+
+        const refIds = Array.from(new Set(rawItems.map((i) => i.ref_id).filter(Boolean)));
+        const classMap = new Map<string, any>();
+        if (refIds.length > 0) {
+          const { data: classRows } = await supabase
+            .from('necta_classifications')
+            .select('necta_ref_id, category_id, subcategory_id, description, category:transaction_categories(name), subcategory:transaction_subcategories(name)')
+            .eq('company_id', companyId)
+            .eq('necta_ref_type', 'statement')
+            .in('necta_ref_id', refIds);
+          for (const row of classRows ?? []) {
+            classMap.set(row.necta_ref_id, row);
+          }
         }
 
-        const mirrorEntries: StatementEntry[] = (mirrorRows ?? []).map((row: any) => {
-          mirrorBalance += row.direction === 'out' ? -Number(row.amount) : Number(row.amount);
+        let runningBal = 0;
+        let mirrorEntries: StatementEntry[] = rawItems.map((row) => {
+          if (row.balance !== null && Number.isFinite(row.balance)) {
+            runningBal = row.balance;
+          } else if (row.direction === 'in') {
+            runningBal += Number(row.amount);
+          } else if (row.direction === 'out') {
+            runningBal -= Number(row.amount);
+          }
+          const cls = classMap.get(row.ref_id);
           return {
-            id: row.id,
+            id: row.ref_id,
             date: row.date,
-            description: row.description,
-            type: row.direction === 'out' ? 'expense' : 'income',
+            description: cls?.description || row.description,
+            type: row.direction === 'out' ? 'expense' : row.direction === 'neutral' ? 'neutral' : 'income',
             amount: Number(row.amount),
-            balance: mirrorBalance,
-            category: row.category?.name,
-            subcategory: row.subcategory?.name,
+            balance: runningBal,
+            category: cls?.category?.name,
+            subcategory: cls?.subcategory?.name,
             source: 'necta',
-            categoryId: row.category_id,
-            subcategoryId: row.subcategory_id,
-            categorySource: row.category_source,
+            categoryId: cls?.category_id ?? null,
+            subcategoryId: cls?.subcategory_id ?? null,
+            categorySource: cls?.category_id ? 'manual' : null,
           };
         });
+
+        if (categoryId) {
+          mirrorEntries = mirrorEntries.filter((e) => e.categoryId === categoryId);
+        }
+        if (subcategoryId) {
+          mirrorEntries = mirrorEntries.filter((e) => e.subcategoryId === subcategoryId);
+        }
 
         setEntries(mirrorEntries);
         setLoading(false);
@@ -263,5 +310,5 @@ export function useAccountStatement(
     return { income, expense, net: income - expense };
   }, [entries]);
 
-  return { entries, account, loading, totals, refetch: fetchStatement };
+  return { entries, account, nectaBalance, nectaWarning, loading, totals, refetch: fetchStatement };
 }

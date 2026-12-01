@@ -39,12 +39,8 @@ export function StatementPage({ companyId }: StatementPageProps) {
     if (!companyId) return;
     setSyncingNecta(true);
     try {
-      const { error } = await supabase.functions.invoke('necta-api', {
-        body: { action: 'sync_ledger', company_id: companyId },
-      });
-      if (error) throw error;
+      await refetch(true);
       toast.success(`Conta ${paymentsBrandName()} atualizada`);
-      refetch();
     } catch (error: any) {
       toast.error(`Não foi possível atualizar a Conta ${paymentsBrandName()}`, { description: error.message });
     } finally {
@@ -70,7 +66,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
 
   const hasValidFilter = !!selectedAccountId || !!selectedCategoryId || !!selectedSubcategoryId;
 
-  const { entries, account, loading, totals, refetch } = useAccountStatement(
+  const { entries, account, nectaBalance, nectaWarning, loading, totals, refetch } = useAccountStatement(
     selectedAccountId || null,
     startDate || undefined,
     endDate || undefined,
@@ -115,6 +111,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
   const getIcon = (type: string) => {
     if (type === 'income') return <TrendingUp className="w-4 h-4 text-green-600" />;
     if (type === 'expense') return <TrendingDown className="w-4 h-4 text-red-600" />;
+    if (type === 'neutral') return <ArrowRightLeft className="w-4 h-4 text-muted-foreground" />;
     if (type === 'transfer_in') return <ArrowRightLeft className="w-4 h-4 text-blue-600" />;
     return <ArrowRightLeft className="w-4 h-4 text-orange-600" />;
   };
@@ -284,10 +281,27 @@ export function StatementPage({ companyId }: StatementPageProps) {
 
       {hasValidFilter && !loading && (
         <>
+          {nectaWarning && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-700 dark:text-amber-400">
+              {nectaWarning}
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Entradas</CardTitle></CardHeader><CardContent><div className="text-xl font-bold text-green-600">{formatCurrency(totals.income)}</div></CardContent></Card>
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saídas</CardTitle></CardHeader><CardContent><div className="text-xl font-bold text-red-600">{formatCurrency(totals.expense)}</div></CardContent></Card>
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Resultado</CardTitle></CardHeader><CardContent><div className={`text-xl font-bold ${totals.net >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatCurrency(totals.net)}</div></CardContent></Card>
+            {account?.is_mirror && nectaBalance ? (
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saldo <PaymentsBrandName /></CardTitle></CardHeader>
+                <CardContent>
+                  <div className="text-xl font-bold text-primary">{formatCurrency(nectaBalance.available)}</div>
+                  {nectaBalance.blocked > 0 && (
+                    <p className="text-xs text-muted-foreground mt-0.5">Bloqueado: {formatCurrency(nectaBalance.blocked)}</p>
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+              <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Resultado</CardTitle></CardHeader><CardContent><div className={`text-xl font-bold ${totals.net >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatCurrency(totals.net)}</div></CardContent></Card>
+            )}
           </div>
           <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent>
             {visibleEntries.length === 0 ? <p className="text-muted-foreground text-center py-8">Nenhuma movimentação encontrada.</p> : (
@@ -324,7 +338,9 @@ export function StatementPage({ companyId }: StatementPageProps) {
                           e.category ? `${e.category}${e.subcategory ? ` / ${e.subcategory}` : ''}` : e.relatedAccount || '-'
                         )}
                       </TableCell>
-                      <TableCell className={`text-right ${e.type === 'income' || e.type === 'transfer_in' ? 'text-green-600' : 'text-red-600'}`}>{e.type === 'income' || e.type === 'transfer_in' ? '+' : '-'}{formatCurrency(e.amount)}</TableCell>
+                      <TableCell className={`text-right ${e.type === 'neutral' ? 'text-muted-foreground' : e.type === 'income' || e.type === 'transfer_in' ? 'text-green-600' : 'text-red-600'}`}>
+                        {e.type === 'neutral' ? '' : e.type === 'income' || e.type === 'transfer_in' ? '+' : '-'}{formatCurrency(e.amount)}
+                      </TableCell>
                       {showBalanceColumn && <TableCell className={`text-right font-medium ${e.balance >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatCurrency(e.balance)}</TableCell>}
                     </TableRow>
                   ))}

@@ -19,6 +19,7 @@ export interface StatementEntry {
   source?: 'necta';
   categoryId?: string | null;
   subcategoryId?: string | null;
+  tagIds?: string[];
   categorySource?: string | null;
   eventKind?: 'sales_batch' | 'bank_transfer' | 'fee' | 'opening_balance' | 'other';
   eventLabel?: string | null;
@@ -119,7 +120,7 @@ export function useAccountStatement(
         if (refIds.length > 0) {
           const { data: classRows } = await supabase
             .from('necta_classifications')
-            .select('necta_ref_id, category_id, subcategory_id, description, category:transaction_categories(name), subcategory:transaction_subcategories(name)')
+            .select('necta_ref_id, category_id, subcategory_id, description, category:transaction_categories(name), subcategory:transaction_subcategories(name), necta_classification_tags(tag_id)')
             .eq('company_id', companyId)
             .eq('necta_ref_type', 'statement')
             .in('necta_ref_id', refIds);
@@ -153,6 +154,7 @@ export function useAccountStatement(
             source: 'necta',
             categoryId: cls?.category_id ?? null,
             subcategoryId: cls?.subcategory_id ?? null,
+            tagIds: (cls?.necta_classification_tags ?? []).map((tag: { tag_id: string }) => tag.tag_id),
             categorySource: cls?.category_id ? 'manual' : null,
             eventKind: row.event_kind ?? 'other',
             eventLabel: row.event_label ?? null,

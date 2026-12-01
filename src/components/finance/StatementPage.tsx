@@ -102,7 +102,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
   const [rowTags, setRowTags] = useState<Record<string, any[]>>({});
   useEffect(() => {
     let cancelled = false;
-    const txIds = entries.filter(e => e.type === 'income' || e.type === 'expense').map(e => e.id);
+    const txIds = entries.filter(e => e.source !== 'necta' && (e.type === 'income' || e.type === 'expense')).map(e => e.id);
     const trIds = entries.filter(e => e.type === 'transfer_in' || e.type === 'transfer_out').map(e => e.id);
     Promise.all([
       txIds.length ? fetchTagsForRecords('transaction', txIds) : Promise.resolve({}),
@@ -113,8 +113,10 @@ export function StatementPage({ companyId }: StatementPageProps) {
 
   const visibleEntries = useMemo(() => {
     if (!allowedIds) return entries;
-    return entries.filter(e => allowedIds.has(e.id));
-  }, [entries, allowedIds]);
+    return entries.filter(e => e.source === 'necta'
+      ? e.tagIds?.some(id => filterTagIds.includes(id))
+      : allowedIds.has(e.id));
+  }, [entries, allowedIds, filterTagIds]);
 
   const formatCurrency = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
   const formatCurrencyPlain = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
@@ -414,6 +416,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
                             description={e.description}
                             categoryId={e.categoryId ?? null}
                             subcategoryId={e.subcategoryId ?? null}
+                            tagIds={e.tagIds}
                             categorySource={e.categorySource}
                             categories={categories}
                             onSaved={refetch}

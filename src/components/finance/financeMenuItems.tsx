@@ -113,6 +113,7 @@ export const creditAdminMenuItems: MenuItem[] = [
 
 export const paymentsMenuItems: MenuItem[] = [
   { view: 'payments-dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { view: 'payments-movements', label: 'Movimentações', icon: <ArrowRightLeft className="w-4 h-4" /> },
   { view: 'payments-establishments', label: 'Pagadores', icon: <Users className="w-4 h-4" /> },
   { view: 'payments-charges', label: 'Vendas/Recebimentos', icon: <Receipt className="w-4 h-4" /> },
   { view: 'payments-pos', label: 'Maquininhas', icon: <Smartphone className="w-4 h-4" /> },

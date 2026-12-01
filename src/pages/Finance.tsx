@@ -61,6 +61,7 @@ import { CreditIgnoredOccurrencesPage } from '@/components/credit/CreditIgnoredO
 import { AnticipationPage } from '@/components/credit/anticipation/AnticipationPage';
 import { FinancierSettingsPage } from '@/components/credit/anticipation/FinancierSettingsPage';
 import { NectaDashboardPage } from '@/components/payments/NectaDashboardPage';
+import { NectaMovementsPage } from '@/components/payments/NectaMovementsPage';
 import { NectaTransferPage, NectaFeesPage, NectaPosPage } from '@/components/payments/NectaServicesPages';
 import { NectaRegistrationPage } from '@/components/payments/NectaRegistrationPage';
 import { NectaChargesPage } from '@/components/payments/NectaChargesPage';
@@ -119,6 +120,7 @@ export type FinanceView =
   | 'credit-anticipation'
   | 'credit-financier'
   | 'payments-dashboard'
+  | 'payments-movements'
   | 'payments-registration'
   | 'payments-establishments'
   | 'payments-charges'
@@ -170,6 +172,7 @@ const NORMAL_ONLY_VIEWS: FinanceView[] = [
   'credit-anticipation',
   'credit-financier',
   'payments-dashboard',
+  'payments-movements',
   'payments-registration',
   'payments-establishments',
   'payments-charges',
@@ -496,6 +499,8 @@ const Finance = () => {
         return creditEnabled ? <CreditIgnoredOccurrencesPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-dashboard':
         return paymentsEnabled ? <NectaDashboardPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+      case 'payments-movements':
+        return paymentsEnabled ? <NectaMovementsPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-registration':
         return paymentsEnabled ? <NectaRegistrationPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-establishments':

@@ -3137,6 +3137,105 @@ export type Database = {
         }
         Relationships: []
       }
+      necta_classification_tags: {
+        Row: {
+          classification_id: string
+          created_at: string
+          tag_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          classification_id: string
+          created_at?: string
+          tag_id: string
+        }
+        Update: {
+          classification_id?: string
+          created_at?: string
+          tag_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "necta_classification_tags_classification_id_fkey"
+            columns: ["classification_id"]
+            isOneToOne: false
+            referencedRelation: "necta_classifications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "necta_classification_tags_tag_id_fkey"
+            columns: ["tag_id"]
+            isOneToOne: false
+            referencedRelation: "finance_tags"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      necta_classifications: {
+        Row: {
+          category_id: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          necta_ref_id: string
+          necta_ref_type: string
+          reconciled_at: string | null
+          subcategory_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          category_id?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          necta_ref_id: string
+          necta_ref_type?: string
+          reconciled_at?: string | null
+          subcategory_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          necta_ref_id?: string
+          necta_ref_type?: string
+          reconciled_at?: string | null
+          subcategory_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "necta_classifications_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "transaction_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "necta_classifications_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "necta_classifications_subcategory_id_fkey"
+            columns: ["subcategory_id"]
+            isOneToOne: false
+            referencedRelation: "transaction_subcategories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       necta_company_credentials: {
         Row: {
           client_secret: string

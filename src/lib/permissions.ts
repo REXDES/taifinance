@@ -80,6 +80,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Pagamentos',
     items: [
       { key: 'payments.dashboard', label: 'Dashboard' },
+      { key: 'payments.movements', label: 'Movimentações Pagando.net' },
       { key: 'payments.registration', label: 'Perfil da Empresa (homologação)' },
       { key: 'payments.establishments', label: 'Pagadores' },
       { key: 'payments.charges', label: 'Vendas/Recebimentos' },
@@ -154,6 +155,7 @@ export const FINANCE_VIEW_PERMISSION_KEY: Record<string, string> = {
   'machines-trade': 'machines.trade',
 
   'payments-dashboard': 'payments.dashboard',
+  'payments-movements': 'payments.movements',
   'payments-registration': 'payments.registration',
   'payments-establishments': 'payments.establishments',
   'payments-charges': 'payments.charges',

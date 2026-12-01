@@ -16,6 +16,74 @@ const hashPublicToken = async (token: string) => {
   return Array.from(new Uint8Array(bytes)).map((value) => value.toString(16).padStart(2, '0')).join('');
 };
 
+// Cache curto em memória (60s) para leituras ao vivo da Necta, sem persistir cópia em banco.
+const liveCache = new Map<string, { expiresAt: number; payload: unknown }>();
+const LIVE_CACHE_TTL_MS = 60_000;
+
+const centsToBrl = (v: unknown): number => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n) / 100;
+};
+
+const extractList = (res: any): { items: any[]; total: number | null } => {
+  if (Array.isArray(res)) return { items: res, total: res.length };
+  const items = res?.data ?? res?.items ?? res?.sales ?? res?.settlements ?? [];
+  const list = Array.isArray(items) ? items : [];
+  const total = Number(res?.total ?? res?.meta?.total ?? res?.pagination?.total ?? NaN);
+  return { items: list, total: Number.isFinite(total) ? total : null };
+};
+
+const normalizeSale = (s: any) => {
+  const gross = centsToBrl(s?.totalAmount ?? s?.amount ?? s?.grossAmount ?? 0);
+  const netRaw = s?.liquidAmount ?? s?.netAmount;
+  const net = netRaw !== undefined && netRaw !== null ? centsToBrl(netRaw) : gross;
+  const fee = s?.feeAmount !== undefined && s?.feeAmount !== null
+    ? centsToBrl(s.feeAmount)
+    : Math.max(0, Math.round((gross - net) * 100) / 100);
+  const payerName = s?.customer?.name ?? s?.payer?.name ?? s?.buyerName ?? null;
+  const payerDoc = s?.customer?.document ?? s?.payer?.document ?? null;
+  const method = String(s?.paymentMethod ?? s?.method ?? s?.type ?? '').toUpperCase();
+  const rawStatus = String(s?.status ?? '').toLowerCase();
+  const date = String(s?.paidAt ?? s?.saleDate ?? s?.createdAt ?? '').slice(0, 10);
+  return {
+    ref_type: 'sale' as const,
+    ref_id: String(s?.id ?? s?.uuid ?? ''),
+    date,
+    description: String(s?.description ?? (payerName ? `Venda ${method || 'Necta'} — ${payerName}` : `Venda ${method || 'Necta'}`)),
+    payer_name: payerName ? String(payerName) : null,
+    payer_document: payerDoc ? String(payerDoc) : null,
+    payment_method: method || null,
+    status: rawStatus || 'unknown',
+    gross_amount: gross,
+    fee_amount: fee,
+    net_amount: net,
+    direction: 'in' as const,
+  };
+};
+
+const normalizeSettlement = (st: any) => {
+  const gross = centsToBrl(st?.grossAmount ?? st?.totalAmount ?? st?.amount ?? 0);
+  const netRaw = st?.netAmount ?? st?.liquidAmount ?? st?.amount;
+  const net = netRaw !== undefined && netRaw !== null ? centsToBrl(netRaw) : gross;
+  const fee = Math.max(0, Math.round((gross - net) * 100) / 100);
+  const date = String(st?.settlementDate ?? st?.paidAt ?? st?.expectedDate ?? st?.createdAt ?? '').slice(0, 10);
+  return {
+    ref_type: 'settlement' as const,
+    ref_id: String(st?.id ?? st?.uuid ?? ''),
+    date,
+    description: String(st?.description ?? 'Liquidação Pagando.net'),
+    payer_name: st?.establishmentName ? String(st.establishmentName) : null,
+    payer_document: null,
+    payment_method: 'SETTLEMENT',
+    status: String(st?.status ?? 'settled').toLowerCase(),
+    gross_amount: gross,
+    fee_amount: fee,
+    net_amount: net,
+    direction: 'in' as const,
+  };
+};
+
 // Proxy autenticado da API Necta Multi-Pay.
 // body genérico: { path: '/sales', method?: 'GET', query?, body?, establishment_id? }
 //   `establishment_id` autentica em nome daquele seller (necessário para escrita
@@ -335,6 +403,117 @@ Deno.serve(async (req) => {
       if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
       const result = await syncCompanyLedger(admin, companyId, input?.use_ai !== false);
       return json({ ok: true, ...result });
+    }
+
+    // ------------------------------------------- leitura ao vivo Pagando.net (sem gravar cópia)
+    if (input?.action === 'list_movements') {
+      const companyId = String(input?.company_id ?? '');
+      if (!companyId) return json({ error: 'company_id é obrigatório' }, 400);
+      if (!(await hasCompanyAccess(companyId))) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+
+      const kind = (['sales', 'settlements', 'all'].includes(input?.kind) ? input.kind : 'sales') as 'sales' | 'settlements' | 'all';
+      const startDate = typeof input?.start_date === 'string' && input.start_date ? input.start_date.slice(0, 10) : undefined;
+      const endDate = typeof input?.end_date === 'string' && input.end_date ? input.end_date.slice(0, 10) : undefined;
+      const status = typeof input?.status === 'string' && input.status && input.status !== 'all' ? input.status : undefined;
+      const page = Math.max(1, Number(input?.page ?? 1) || 1);
+      const limit = Math.min(100, Math.max(10, Number(input?.limit ?? 50) || 50));
+      const forceRefresh = Boolean(input?.force_refresh);
+
+      const cacheKey = `${companyId}:${kind}:${startDate ?? ''}:${endDate ?? ''}:${status ?? ''}:${page}:${limit}`;
+      if (!forceRefresh) {
+        const hit = liveCache.get(cacheKey);
+        if (hit && hit.expiresAt > Date.now()) {
+          return json({ ok: true, cached: true, ...(hit.payload as Record<string, unknown>) });
+        }
+      }
+
+      let creds = await companyCredentials(admin, companyId);
+      if (!creds) {
+        const { data: est } = await admin.from('necta_establishments')
+          .select('necta_establishment_id').eq('company_id', companyId)
+          .not('necta_establishment_id', 'is', null).limit(1).maybeSingle();
+        if (est?.necta_establishment_id) {
+          creds = await sellerCredentials(admin, est.necta_establishment_id);
+        }
+      }
+      if (!creds) {
+        return json({
+          ok: true,
+          items: [],
+          total: 0,
+          balance: null,
+          warning: 'Esta empresa ainda não tem credencial da Pagando.net cadastrada.',
+          code: 'missing_company_credentials',
+        });
+      }
+
+      const query: Record<string, string | number> = { page, limit };
+      if (startDate) query.startDate = startDate;
+      if (endDate) query.endDate = endDate;
+      if (status) query.status = status;
+
+      const warnings: string[] = [];
+      const items: ReturnType<typeof normalizeSale | typeof normalizeSettlement>[] = [];
+      let total: number | null = null;
+
+      if (kind === 'sales' || kind === 'all') {
+        try {
+          const salesRes = await nectaRequest('/sales', 'GET', undefined, query, creds);
+          const parsed = extractList(salesRes);
+          items.push(...parsed.items.map(normalizeSale).filter((x) => x.ref_id));
+          if (parsed.total !== null) total = (total ?? 0) + parsed.total;
+        } catch (err) {
+          warnings.push(`Vendas: ${(err as Error).message}`);
+        }
+      }
+
+      if (kind === 'settlements' || kind === 'all') {
+        try {
+          const settQuery: Record<string, string | number> = { page, limit };
+          if (startDate) settQuery.startDate = startDate;
+          if (endDate) settQuery.endDate = endDate;
+          const settRes = await nectaRequest('/settlements', 'GET', undefined, settQuery, creds);
+          const parsed = extractList(settRes);
+          items.push(...parsed.items.map(normalizeSettlement).filter((x) => x.ref_id));
+          if (parsed.total !== null) total = (total ?? 0) + parsed.total;
+        } catch (err) {
+          warnings.push(`Liquidações: ${(err as Error).message}`);
+        }
+      }
+
+      items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+      // Tenta saldo direto da API; se não existir rota, usa resumo de vendas pagas como referência.
+      let balance: { available: number; pending: number; source: 'api' | 'summary' } | null = null;
+      const directBalance = await nectaRequest('/balance', 'GET', undefined, undefined, creds).catch(() => null);
+      if (directBalance && typeof directBalance === 'object') {
+        const avail = directBalance.available ?? directBalance.availableBalance ?? directBalance.balance;
+        const pend = directBalance.pending ?? directBalance.pendingBalance ?? 0;
+        if (Number.isFinite(Number(avail))) {
+          balance = { available: centsToBrl(avail), pending: centsToBrl(pend), source: 'api' };
+        }
+      }
+      if (!balance) {
+        const summary = await nectaRequest('/sales/summary', 'GET', undefined, startDate && endDate ? { startDate, endDate } : undefined, creds).catch(() => null);
+        if (summary && typeof summary === 'object') {
+          const paidNet = summary.liquidAmount ?? summary.paidAmount ?? summary.totalLiquidAmount ?? summary.totalAmount;
+          const pendingNet = summary.pendingAmount ?? summary.waitingAmount ?? 0;
+          if (Number.isFinite(Number(paidNet))) {
+            balance = { available: centsToBrl(paidNet), pending: centsToBrl(pendingNet), source: 'summary' };
+          }
+        }
+      }
+
+      const payload = {
+        items,
+        total: total ?? items.length,
+        page,
+        limit,
+        balance,
+        warning: warnings.length ? warnings.join(' · ') : null,
+      };
+      liveCache.set(cacheKey, { expiresAt: Date.now() + LIVE_CACHE_TTL_MS, payload });
+      return json({ ok: true, cached: false, ...payload });
     }
 
     // ------------------------------------------------------------ proxy genérico

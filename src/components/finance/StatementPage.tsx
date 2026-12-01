@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { TrendingUp, TrendingDown, ArrowRightLeft, FileDown, RefreshCw } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { TrendingUp, TrendingDown, ArrowRightLeft, FileDown, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import { TagPicker } from './TagPicker';
 import TagBadges from './TagBadges';
 import { fetchTagsForRecords, findRecordIdsByTags } from '@/hooks/useFinanceTags';
 import { NectaCategoryCell } from './NectaCategoryCell';
+import { NectaBatchSalesDrawer } from './NectaBatchSalesDrawer';
 import { parseLocalDate } from '@/lib/dateUtils';
 
 interface StatementPageProps { companyId: string; }
@@ -33,6 +35,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
   const [syncingNecta, setSyncingNecta] = useState(false);
   const [endDate, setEndDate] = useState('');
   const [filterTagIds, setFilterTagIds] = useState<string[]>([]);
+  const [selectedBatchEntry, setSelectedBatchEntry] = useState<StatementEntry | null>(null);
 
   // Atualiza o espelho da conta Necta (saldo e movimentações) sob demanda.
   const handleSyncNecta = async () => {
@@ -114,6 +117,20 @@ export function StatementPage({ companyId }: StatementPageProps) {
     if (type === 'neutral') return <ArrowRightLeft className="w-4 h-4 text-muted-foreground" />;
     if (type === 'transfer_in') return <ArrowRightLeft className="w-4 h-4 text-blue-600" />;
     return <ArrowRightLeft className="w-4 h-4 text-orange-600" />;
+  };
+
+  const getEventBadge = (e: StatementEntry) => {
+    if (!e.eventLabel) return null;
+    if (e.eventKind === 'sales_batch') {
+      return <Badge variant="secondary" className="bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300 text-[11px] font-medium">{e.eventLabel}</Badge>;
+    }
+    if (e.eventKind === 'bank_transfer') {
+      return <Badge variant="secondary" className="bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300 text-[11px] font-medium">{e.eventLabel}</Badge>;
+    }
+    if (e.eventKind === 'fee') {
+      return <Badge variant="secondary" className="bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 text-[11px] font-medium">{e.eventLabel}</Badge>;
+    }
+    return <Badge variant="outline" className="text-[11px] font-medium">{e.eventLabel}</Badge>;
   };
 
   const showAccountColumn = !selectedAccountId;
@@ -286,23 +303,50 @@ export function StatementPage({ companyId }: StatementPageProps) {
               {nectaWarning}
             </div>
           )}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Entradas</CardTitle></CardHeader><CardContent><div className="text-xl font-bold text-green-600">{formatCurrency(totals.income)}</div></CardContent></Card>
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saídas</CardTitle></CardHeader><CardContent><div className="text-xl font-bold text-red-600">{formatCurrency(totals.expense)}</div></CardContent></Card>
-            {account?.is_mirror && nectaBalance ? (
+          {account?.is_mirror && nectaBalance ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saldo <PaymentsBrandName /></CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saldo Disponível</CardTitle></CardHeader>
                 <CardContent>
                   <div className="text-xl font-bold text-primary">{formatCurrency(nectaBalance.available)}</div>
-                  {nectaBalance.blocked > 0 && (
-                    <p className="text-xs text-muted-foreground mt-0.5">Bloqueado: {formatCurrency(nectaBalance.blocked)}</p>
-                  )}
+                  <p className="text-xs text-muted-foreground mt-0.5">Dinheiro em conta para saques/PIX</p>
                 </CardContent>
               </Card>
-            ) : (
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saldo Bloqueado</CardTitle></CardHeader>
+                <CardContent>
+                  <div className="text-xl font-bold text-muted-foreground">{formatCurrency(nectaBalance.blocked)}</div>
+                  <p className="text-xs text-muted-foreground mt-0.5">Garantias / Reserva</p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Disponível p/ Antecipar</CardTitle></CardHeader>
+                <CardContent>
+                  <div className="text-xl font-bold text-sky-600">
+                    {nectaBalance.anticipation_available !== null && nectaBalance.anticipation_available !== undefined
+                      ? formatCurrency(nectaBalance.anticipation_available)
+                      : formatCurrency(0)}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">Recebíveis futuros elegíveis</p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Movimentação do Período</CardTitle></CardHeader>
+                <CardContent>
+                  <div className={`text-xl font-bold ${totals.net >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatCurrency(totals.net)}</div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Entradas: {formatCurrency(totals.income)} · Saídas: {formatCurrency(totals.expense)}
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Entradas</CardTitle></CardHeader><CardContent><div className="text-xl font-bold text-green-600">{formatCurrency(totals.income)}</div></CardContent></Card>
+              <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saídas</CardTitle></CardHeader><CardContent><div className="text-xl font-bold text-red-600">{formatCurrency(totals.expense)}</div></CardContent></Card>
               <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Resultado</CardTitle></CardHeader><CardContent><div className={`text-xl font-bold ${totals.net >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatCurrency(totals.net)}</div></CardContent></Card>
-            )}
-          </div>
+            </div>
+          )}
           <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent>
             {visibleEntries.length === 0 ? <p className="text-muted-foreground text-center py-8">Nenhuma movimentação encontrada.</p> : (
               <Table><TableHeader><TableRow>
@@ -316,9 +360,26 @@ export function StatementPage({ companyId }: StatementPageProps) {
                 <TableBody>
                   {visibleEntries.map((e) => (
                     <TableRow key={e.id}>
-                      <TableCell>{parseLocalDate(e.date).toLocaleDateString('pt-BR')}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <div>{parseLocalDate(e.date).toLocaleDateString('pt-BR')}</div>
+                        {e.time && <div className="text-xs text-muted-foreground">{e.time}</div>}
+                      </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">{getIcon(e.type)}<span>{e.description}</span></div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {getIcon(e.type)}
+                          {getEventBadge(e)}
+                          <span>{e.description}</span>
+                          {e.canExpandSales && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-2 text-xs text-sky-700 dark:text-sky-400 hover:bg-sky-100/60"
+                              onClick={() => setSelectedBatchEntry(e)}
+                            >
+                              <Search className="w-3 h-3 mr-1" /> Ver vendas
+                            </Button>
+                          )}
+                        </div>
                         <TagBadges tags={rowTags[e.id]} className="mt-1 ml-6" />
                       </TableCell>
                       {showAccountColumn && <TableCell className="text-muted-foreground">{e.accountName || '-'}</TableCell>}
@@ -351,6 +412,11 @@ export function StatementPage({ companyId }: StatementPageProps) {
         </>
       )}
       {loading && <div className="flex items-center justify-center h-32"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>}
+      <NectaBatchSalesDrawer
+        companyId={companyId}
+        entry={selectedBatchEntry}
+        onClose={() => setSelectedBatchEntry(null)}
+      />
     </div>
   );
 }

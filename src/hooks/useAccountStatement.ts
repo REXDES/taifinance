@@ -6,6 +6,7 @@ import { parseLocalDate } from '@/lib/dateUtils';
 export interface StatementEntry {
   id: string;
   date: string;
+  time?: string | null;
   description: string;
   type: 'income' | 'expense' | 'transfer_in' | 'transfer_out' | 'neutral';
   amount: number;
@@ -19,12 +20,16 @@ export interface StatementEntry {
   categoryId?: string | null;
   subcategoryId?: string | null;
   categorySource?: string | null;
+  eventKind?: 'sales_batch' | 'bank_transfer' | 'fee' | 'other';
+  eventLabel?: string | null;
+  canExpandSales?: boolean;
 }
 
 export interface NectaBankingBalance {
   available: number;
   blocked: number;
   total: number;
+  anticipation_available?: number | null;
 }
 
 export function useAccountStatement(
@@ -99,7 +104,11 @@ export function useAccountStatement(
         const rawItems: Array<{
           ref_id: string;
           date: string;
+          time?: string | null;
           description: string;
+          event_kind?: 'sales_batch' | 'bank_transfer' | 'fee' | 'other';
+          event_label?: string | null;
+          can_expand_sales?: boolean;
           direction: 'in' | 'out' | 'neutral';
           amount: number;
           balance: number | null;
@@ -132,6 +141,7 @@ export function useAccountStatement(
           return {
             id: row.ref_id,
             date: row.date,
+            time: row.time ?? null,
             description: cls?.description || row.description,
             type: row.direction === 'out' ? 'expense' : row.direction === 'neutral' ? 'neutral' : 'income',
             amount: Number(row.amount),
@@ -142,6 +152,9 @@ export function useAccountStatement(
             categoryId: cls?.category_id ?? null,
             subcategoryId: cls?.subcategory_id ?? null,
             categorySource: cls?.category_id ? 'manual' : null,
+            eventKind: row.event_kind ?? 'other',
+            eventLabel: row.event_label ?? null,
+            canExpandSales: Boolean(row.can_expand_sales),
           };
         });
 

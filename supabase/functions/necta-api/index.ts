@@ -620,9 +620,13 @@ Deno.serve(async (req) => {
                 ? stmtRes.transactions
                 : [];
 
-      const items = rawList.map((row: any, idx: number) => {
+      let anticipationAvailable: number | null = null;
+
+      const items = rawList.flatMap((row: any, idx: number) => {
         const rawDate = String(row?.occurred_at ?? row?.date ?? row?.createdAt ?? row?.created_at ?? row?.transactionDate ?? row?.releaseDate ?? '');
         const date = rawDate ? rawDate.slice(0, 10) : new Date().toISOString().slice(0, 10);
+        const timeMatch = rawDate.match(/T(\d{2}:\d{2})/);
+        const time = timeMatch ? timeMatch[1] : null;
         const rawAmount = Number(row?.amount ?? row?.value ?? row?.netAmount ?? 0);
         const dir = String(row?.direction ?? row?.operation ?? row?.nature ?? '').toLowerCase();
         const direction: 'in' | 'out' | 'neutral' =
@@ -634,9 +638,42 @@ Deno.serve(async (req) => {
         const amount = Math.abs(centsToBrl(rawAmount));
         const desc = String(row?.description ?? row?.title ?? row?.label ?? row?.typeDescription ?? row?.history ?? '').trim();
         const mtype = String(row?.movement_type ?? row?.type ?? '').trim();
+        const combinedLower = `${mtype} ${desc}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+        // Saneamento: "Saldo disponível para antecipação" é limite informativo de recebíveis futuros, não entrada de caixa.
+        if (combinedLower.includes('antecipacao') && combinedLower.includes('saldo')) {
+          anticipationAvailable = amount;
+          return [];
+        }
+        // Saneamento: "Saldo Acumulado no dia" (ou neutral de saldo) é apenas posição estática, não movimentação.
+        if (combinedLower.includes('saldo acumulado') || (direction === 'neutral' && combinedLower.includes('saldo'))) {
+          return [];
+        }
+
         const description = desc && mtype && desc.toLowerCase() !== mtype.toLowerCase()
           ? `${mtype} — ${desc}`
           : (desc || mtype || 'Movimentação Pagando.net');
+
+        let eventKind: 'sales_batch' | 'bank_transfer' | 'fee' | 'other' = 'other';
+        let eventLabel = 'Movimentação';
+        let canExpandSales = false;
+        if (
+          direction === 'in' &&
+          (combinedLower.includes('transacoes do dia') || combinedLower.includes('recebimentos') || combinedLower.includes('venda') || combinedLower.includes('credito'))
+        ) {
+          eventKind = 'sales_batch';
+          eventLabel = 'Lote de Vendas';
+          canExpandSales = true;
+        } else if (
+          combinedLower.includes('liquidacao conta') || combinedLower.includes('repasse') || combinedLower.includes('transferencia') || combinedLower.includes('saque') || combinedLower.includes('cashout') || direction === 'out'
+        ) {
+          eventKind = 'bank_transfer';
+          eventLabel = 'Repasse Bancário';
+        } else if (combinedLower.includes('tarifa') || combinedLower.includes('taxa') || combinedLower.includes('mdr')) {
+          eventKind = 'fee';
+          eventLabel = 'Tarifa';
+        }
+
         const rawBal = row?.balance_after ?? row?.balance ?? row?.runningBalance ?? row?.accumulatedBalance ?? row?.after_balance;
         const balanceVal = rawBal !== undefined && rawBal !== null && Number.isFinite(Number(rawBal))
           ? centsToBrl(Number(rawBal))
@@ -644,14 +681,19 @@ Deno.serve(async (req) => {
         const refId = String(
           row?.movement_id ?? row?.id ?? row?.transactionId ?? row?.statementId ?? `${date}:${direction}:${Math.round(amount * 100)}:${description.slice(0, 40)}:${idx}`
         );
-        return {
+        return [{
           ref_id: refId,
           date,
+          time,
           description,
+          movement_type: mtype || null,
+          event_kind: eventKind,
+          event_label: eventLabel,
+          can_expand_sales: canExpandSales,
           direction,
           amount,
           balance: balanceVal,
-        };
+        }];
       }).filter((it) => {
         if (startDate && it.date < startDate) return false;
         if (endDate && it.date > endDate) return false;
@@ -661,7 +703,7 @@ Deno.serve(async (req) => {
       // Ordena cronologicamente (mais antigo -> mais recente) para o extrato
       items.sort((a, b) => a.date.localeCompare(b.date));
 
-      let balance: { available: number; blocked: number; total: number } | null = null;
+      let balance: { available: number; blocked: number; total: number; anticipation_available: number | null } | null = null;
       if (balRes && typeof balRes === 'object') {
         const availRaw = balRes.available_balance ?? balRes.availableBalance ?? balRes.available ?? balRes.total_balance ?? balRes.balance;
         const blockedRaw = balRes.blocked_balance ?? balRes.blockedBalance ?? balRes.blocked ?? 0;
@@ -671,8 +713,11 @@ Deno.serve(async (req) => {
             available: centsToBrl(Number(availRaw)),
             blocked: centsToBrl(Number(blockedRaw) || 0),
             total: centsToBrl(Number(totalRaw) || Number(availRaw)),
+            anticipation_available: anticipationAvailable,
           };
         }
+      } else if (anticipationAvailable !== null) {
+        balance = { available: 0, blocked: 0, total: 0, anticipation_available: anticipationAvailable };
       }
 
       const payload = {
@@ -683,6 +728,88 @@ Deno.serve(async (req) => {
       };
       liveCache.set(cacheKey, { expiresAt: Date.now() + LIVE_CACHE_TTL_MS, payload });
       return json({ ok: true, cached: false, ...payload });
+    }
+
+    // ------------------------------------------- detalhamento de vendas de um lote do extrato
+    if (input?.action === 'banking_statement_batch_sales') {
+      const companyId = String(input?.company_id ?? '');
+      const batchDate = String(input?.date ?? '').slice(0, 10);
+      if (!companyId || !batchDate) return json({ error: 'company_id e date são obrigatórios' }, 400);
+      if (!(await hasCompanyAccess(companyId))) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+
+      const { data: est } = await admin.from('necta_establishments')
+        .select('necta_establishment_id')
+        .eq('company_id', companyId)
+        .not('necta_establishment_id', 'is', null)
+        .order('is_own_profile', { ascending: false })
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const sellerId = est?.necta_establishment_id ?? null;
+      if (!sellerId) return json({ ok: true, sales: [], total_gross: 0, total_fee: 0, total_net: 0 });
+
+      const creds = marketplaceCreds();
+      // "Transações do dia anterior" liquidadas em batchDate referem-se às vendas do dia anterior (batchDate - 1) até batchDate
+      const baseMs = new Date(`${batchDate}T12:00:00Z`).getTime();
+      const prevDate = new Date(baseMs - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+      const salesRes = await nectaRequest('/sales', 'GET', undefined, {
+        sellerId,
+        startDate: prevDate,
+        endDate: batchDate,
+        page: 1,
+        limit: 100,
+      }, creds).catch(() => null);
+
+      const parsed = extractList(salesRes);
+      const sales = parsed.items
+        .map((s: any) => {
+          const gross = centsToBrl(s?.totalAmount ?? s?.amount ?? s?.grossAmount ?? 0);
+          const netRaw = s?.liquidAfterSplits ?? s?.liquidAmount ?? s?.netAmount;
+          const net = netRaw !== undefined && netRaw !== null ? centsToBrl(netRaw) : gross;
+          const fee = Math.max(0, Math.round((gross - net) * 100) / 100);
+          const rawDate = String(s?.saleDate ?? s?.paidAt ?? s?.createdAt ?? '');
+          const timeMatch = rawDate.match(/T(\d{2}:\d{2})/);
+          const method = String(s?.paymentMethod ?? s?.method ?? s?.type ?? '').toUpperCase();
+          const brand = s?.cardBrand ?? s?.brand ?? s?.card?.brand ?? null;
+          const installments = Number(s?.installments ?? 1) || 1;
+          const installmentNumber = s?.installmentNumber ? Number(s.installmentNumber) : null;
+          const installmentLabel = method === 'PIX' || method === 'BOLETO' || installments <= 1
+            ? 'À vista'
+            : installmentNumber
+              ? `${installmentNumber}/${installments}`
+              : `${installments}x`;
+          const status = extractStatus(s?.status, 'unknown');
+          return {
+            id: String(s?.id ?? s?.uuid ?? ''),
+            date: rawDate.slice(0, 10),
+            time: timeMatch ? timeMatch[1] : null,
+            buyer_name: String(s?.buyer?.name ?? s?.customer?.name ?? s?.payer?.name ?? s?.buyerName ?? 'Cliente não identificado'),
+            payment_method: method || 'OUTROS',
+            card_brand: brand ? String(brand) : null,
+            installments,
+            installment_label: installmentLabel,
+            gross_amount: gross,
+            fee_amount: fee,
+            net_amount: net,
+            status,
+          };
+        })
+        .filter((s) => s.id && !['canceled', 'cancelled', 'failed', 'refused'].includes(s.status.toLowerCase()));
+
+      const total_gross = Math.round(sales.reduce((acc, s) => acc + s.gross_amount, 0) * 100) / 100;
+      const total_fee = Math.round(sales.reduce((acc, s) => acc + s.fee_amount, 0) * 100) / 100;
+      const total_net = Math.round(sales.reduce((acc, s) => acc + s.net_amount, 0) * 100) / 100;
+
+      return json({
+        ok: true,
+        sales,
+        total_gross,
+        total_fee,
+        total_net,
+        date_window: { from: prevDate, to: batchDate },
+      });
     }
 
     // ------------------------------------------------------------ proxy genérico

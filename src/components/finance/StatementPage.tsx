@@ -182,8 +182,12 @@ export function StatementPage({ companyId }: StatementPageProps) {
       ];
       if (showAccountColumn) row.push(e.accountName || '-');
       row.push(e.category ? `${e.category}${e.subcategory ? ` / ${e.subcategory}` : ''}` : e.relatedAccount || '-');
-      const sign = e.type === 'income' || e.type === 'transfer_in' ? '+' : '-';
-      row.push(`${sign} ${formatCurrencyPlain(e.amount)}`);
+      if (e.eventKind === 'opening_balance') {
+        row.push('-');
+      } else {
+        const sign = e.type === 'income' || e.type === 'transfer_in' ? '+' : '-';
+        row.push(`${sign} ${formatCurrencyPlain(e.amount)}`);
+      }
       if (showBalanceColumn) row.push(formatCurrencyPlain(e.balance));
       return row;
     });
@@ -371,7 +375,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
               </TableRow></TableHeader>
                 <TableBody>
                   {visibleEntries.map((e) => (
-                    <TableRow key={e.id}>
+                    <TableRow key={e.id} className={e.eventKind === 'opening_balance' ? 'bg-muted/40 font-medium' : undefined}>
                       <TableCell className="whitespace-nowrap">
                         <div>{parseLocalDate(e.date).toLocaleDateString('pt-BR')}</div>
                         {e.time && <div className="text-xs text-muted-foreground">{e.time}</div>}
@@ -401,7 +405,9 @@ export function StatementPage({ companyId }: StatementPageProps) {
                       </TableCell>
                       {showAccountColumn && <TableCell className="text-muted-foreground">{e.accountName || '-'}</TableCell>}
                       <TableCell className="text-muted-foreground">
-                        {e.source === 'necta' ? (
+                        {e.eventKind === 'opening_balance' ? (
+                          '-'
+                        ) : e.source === 'necta' ? (
                           <NectaCategoryCell
                             entryId={e.id}
                             companyId={companyId}
@@ -417,7 +423,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
                         )}
                       </TableCell>
                       <TableCell className={`text-right ${e.type === 'neutral' ? 'text-muted-foreground' : e.type === 'income' || e.type === 'transfer_in' ? 'text-green-600' : 'text-red-600'}`}>
-                        {e.type === 'neutral' ? '' : e.type === 'income' || e.type === 'transfer_in' ? '+' : '-'}{formatCurrency(e.amount)}
+                        {e.eventKind === 'opening_balance' ? '-' : `${e.type === 'neutral' ? '' : e.type === 'income' || e.type === 'transfer_in' ? '+' : '-'}${formatCurrency(e.amount)}`}
                       </TableCell>
                       {showBalanceColumn && <TableCell className={`text-right font-medium ${e.balance >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatCurrency(e.balance)}</TableCell>}
                     </TableRow>

@@ -624,11 +624,12 @@ Deno.serve(async (req) => {
       const creds = marketplaceCreds();
       const todayIso = new Date().toISOString().slice(0, 10);
       const defaultFromIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const localToday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+      const fetchToIso = endDate && endDate > localToday ? endDate : (localToday > todayIso ? localToday : todayIso);
       const stmtQuery: Record<string, string | number> = {
         date_from: startDate || defaultFromIso,
-        date_to: endDate || todayIso,
+        date_to: fetchToIso,
       };
-      const localToday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
       const agendaFromDate = new Date(`${localToday}T12:00:00Z`);
       agendaFromDate.setUTCDate(agendaFromDate.getUTCDate() + 1);
       const agendaToDate = new Date(agendaFromDate);
@@ -739,16 +740,19 @@ Deno.serve(async (req) => {
           can_expand_sales: canExpandSales,
           direction,
           amount,
-          balance: balanceVal,
+          balance: null,
         }];
-      }).filter((it) => {
+      });
+
+      const allItems = items;
+      const periodItems = allItems.filter((it) => {
         if (startDate && it.date < startDate) return false;
         if (endDate && it.date > endDate) return false;
         return true;
       });
 
       // Ordena cronologicamente (mais antigo -> mais recente) para o extrato
-      items.sort((a, b) => a.date.localeCompare(b.date));
+      periodItems.sort((a, b) => a.date.localeCompare(b.date));
 
       let balance: { available: number; blocked: number; total: number; anticipation_available: number | null } | null = null;
       if (balRes && typeof balRes === 'object') {
@@ -767,14 +771,22 @@ Deno.serve(async (req) => {
         balance = { available: 0, blocked: 0, total: 0, anticipation_available: anticipationAvailable };
       }
 
-      const periodNet = items.reduce((sum, it) => sum + (it.direction === 'in' ? it.amount : it.direction === 'out' ? -it.amount : 0), 0);
-      const includesToday = !endDate || endDate >= localToday;
-      const openingBalance = balance && includesToday ? Number((balance.available - periodNet).toFixed(2)) : 0;
+      const signedSum = (list: typeof allItems) =>
+        list.reduce((sum, it) => sum + (it.direction === 'in' ? it.amount : it.direction === 'out' ? -it.amount : 0), 0);
+      const periodNet = signedSum(periodItems);
+      const afterPeriodNet = endDate ? signedSum(allItems.filter((it) => it.date > endDate)) : 0;
+      const anchorBalance =
+        balance?.anticipation_available !== null && balance?.anticipation_available !== undefined
+          ? balance.anticipation_available
+          : (balance?.available ?? 0);
+      const closingBalance = Number((anchorBalance - afterPeriodNet).toFixed(2));
+      const openingBalance = Number((closingBalance - periodNet).toFixed(2));
 
       const payload = {
-        items,
+        items: periodItems,
         balance,
         opening_balance: openingBalance,
+        closing_balance: closingBalance,
         seller_id: sellerId,
         warning: warnings.length ? warnings.join(' · ') : null,
       };

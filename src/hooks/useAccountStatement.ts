@@ -20,7 +20,7 @@ export interface StatementEntry {
   categoryId?: string | null;
   subcategoryId?: string | null;
   categorySource?: string | null;
-  eventKind?: 'sales_batch' | 'bank_transfer' | 'fee' | 'other';
+  eventKind?: 'sales_batch' | 'bank_transfer' | 'fee' | 'opening_balance' | 'other';
   eventLabel?: string | null;
   canExpandSales?: boolean;
 }
@@ -128,7 +128,8 @@ export function useAccountStatement(
           }
         }
 
-        let runningBal = Number.isFinite(Number(fnData?.opening_balance)) ? Number(fnData.opening_balance) : 0;
+        const openingBal = Number.isFinite(Number(fnData?.opening_balance)) ? Number(fnData.opening_balance) : 0;
+        let runningBal = openingBal;
         let mirrorEntries: StatementEntry[] = rawItems.map((row) => {
           if (row.balance !== null && Number.isFinite(row.balance)) {
             runningBal = row.balance;
@@ -137,6 +138,7 @@ export function useAccountStatement(
           } else if (row.direction === 'out') {
             runningBal -= Number(row.amount);
           }
+          runningBal = Number(runningBal.toFixed(2));
           const cls = classMap.get(row.ref_id);
           return {
             id: row.ref_id,
@@ -163,6 +165,26 @@ export function useAccountStatement(
         }
         if (subcategoryId) {
           mirrorEntries = mirrorEntries.filter((e) => e.subcategoryId === subcategoryId);
+        }
+
+        if (!categoryId && !subcategoryId) {
+          const openingDate = startDate || rawItems[0]?.date || new Date().toISOString().slice(0, 10);
+          mirrorEntries = [
+            {
+              id: `necta-opening-${openingDate}`,
+              date: openingDate,
+              time: null,
+              description: 'Saldo Anterior (Agenda a Receber)',
+              type: 'neutral',
+              amount: 0,
+              balance: openingBal,
+              source: 'necta',
+              eventKind: 'opening_balance',
+              eventLabel: 'Saldo Anterior',
+              canExpandSales: false,
+            },
+            ...mirrorEntries,
+          ];
         }
 
         setEntries(mirrorEntries);

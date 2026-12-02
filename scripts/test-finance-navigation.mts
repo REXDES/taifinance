@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { canOpenEstablishments, isFinanceViewAvailable } from '../src/lib/financeNavigation.ts';
+import { canOpenEstablishments, isFinanceViewAvailable, DEFAULT_PAYMENTS_ACTIVITY_VIEW } from '../src/lib/financeNavigation.ts';
+assert.equal(DEFAULT_PAYMENTS_ACTIVITY_VIEW, 'consolidated');
 assert.equal(canOpenEstablishments(true, 'admin'), true);
 assert.equal(canOpenEstablishments(true, 'normal'), false);
 assert.equal(canOpenEstablishments(false, 'admin'), false);

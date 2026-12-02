@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { usePermissions } from '@/hooks/usePermissions';
+import { DEFAULT_PAYMENTS_ACTIVITY_VIEW } from '@/lib/financeNavigation';
 import { StatementPage } from '@/components/finance/StatementPage';
 import { NectaMovementsPage } from './NectaMovementsPage';
 import { NectaChargesPage } from './NectaChargesPage';
@@ -14,7 +15,7 @@ export function PaymentsActivityPage({ companyId, initialCreate = false, onClose
   const [createOpen, setCreateOpen] = useState(initialCreate);
   const canAnalytic = can('payments.movements');
   const canStatement = can('reports.statement');
-  const [view, setView] = useState('analytic');
+  const [view, setView] = useState<string>(DEFAULT_PAYMENTS_ACTIVITY_VIEW);
   const activeView = (view === 'analytic' && !canAnalytic) || (view === 'consolidated' && !canStatement)
     ? (can('payments.charges') ? 'issued' : canStatement ? 'consolidated' : 'analytic') : view;
   const closeCreate = (open: boolean) => { setCreateOpen(open); if (!open) onCloseCreate?.(); };

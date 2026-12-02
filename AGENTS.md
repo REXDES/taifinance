@@ -1,5 +1,8 @@
 # AGENTS
 
+- Payment navigation shortcuts reuse existing views and permission keys; activity tabs gate their original permissions and consolidated statements select only the provider mirror account, preserving company isolation and avoiding duplicate registries.
+- Establishment UI access uses the shared supervisor/admin-mode predicate in navigation and content; backend authorization remains independent because hiding a menu is not an authorization boundary.
+
 - Statement balance suggestions use the pure `statementBalanceMatch` helper and exact cents to select only a verified chronological remainder; never auto-post entries; lines flagged as possible duplicates are treated as already in the account balance (linked, not posted) unless the verified balance chain proves they are missing.
 
 - Anticipation settlement is centralized in `supabase/functions/_shared/anticipation.ts`, triggered after payment by `necta-webhook` and idempotent by assignment request ID; use the assignment's financier company so administrator configuration remains authoritative and the cedent does not perform a manual onward transfer.

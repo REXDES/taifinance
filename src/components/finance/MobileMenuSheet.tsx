@@ -48,6 +48,7 @@ import {
 import { FinanceView } from '@/pages/Finance';
 import { usePermissions } from '@/hooks/usePermissions';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
+import { canOpenEstablishments } from '@/lib/financeNavigation';
 import {
   type MenuItem,
   mainMenuItems,
@@ -65,6 +66,9 @@ import {
   creditMenuItems,
   creditAdminMenuItems,
   paymentsMenuItems,
+  paymentsRegistryMenuItems,
+  paymentsTransferMenuItems,
+  manualTransferMenuItem,
   paymentsAdminMenuItems,
 } from '@/components/finance/financeMenuItems';
 
@@ -142,9 +146,8 @@ export function MobileMenuSheet({
 
   // Mesma regra do sidebar desktop: esconde itens sem permissão para o cargo.
   const filterAllowed = (items: MenuItem[]) =>
-    isAdminMode || isSupervisor
-      ? items
-      : items.filter(i => {
+    items.filter(i => i.view !== 'payments-establishments' || canOpenEstablishments(isSupervisor, accessMode)).filter(i => {
+          if (isAdminMode || isSupervisor) return true;
           const key = FINANCE_VIEW_PERMISSION_KEY[i.view];
           return !!key && can(key);
         });
@@ -159,7 +162,7 @@ export function MobileMenuSheet({
       key={item.view}
       variant="ghost"
       className={cn(
-        'w-full justify-start gap-3 h-11 text-base font-normal',
+        'w-full justify-start gap-3 min-h-11 h-auto py-2 text-base font-normal whitespace-normal text-left',
         currentView === item.view && 'bg-accent text-accent-foreground font-medium'
       )}
       onClick={() => navigate(item.view)}
@@ -200,7 +203,9 @@ export function MobileMenuSheet({
     );
   };
 
-  const transacoes = filterAllowed(transacoesMenuItems);
+  const transacoes = filterAllowed(transacoesMenuItems.filter(i => !paymentsEnabled || i.view !== 'transfers'));
+  const transfers = paymentsEnabled ? filterAllowed([manualTransferMenuItem]) : [];
+  const providerTransfers = paymentsEnabled ? filterAllowed(paymentsTransferMenuItems) : [];
   const relatoriosMain = filterAllowed(relatoriosMainItems);
   const movimentacoes = filterAllowed(movimentacoesMenuItems);
   const pagarReceber = filterAllowed(pagarReceberMenuItems);
@@ -215,7 +220,7 @@ export function MobileMenuSheet({
   const payments = paymentsEnabled ? filterAllowed(paymentsMenuItems) : [];
 
   const hasGestaoFinanceira =
-    transacoes.length > 0 || relatoriosMain.length > 0 || movimentacoes.length > 0 ||
+    transacoes.length > 0 || transfers.length > 0 || providerTransfers.length > 0 || relatoriosMain.length > 0 || movimentacoes.length > 0 ||
     pagarReceber.length > 0 || cadastros.length > 0;
   const hasMachines = machinesTop.length + machinesGestao.length + machinesCadastros.length > 0;
 
@@ -284,7 +289,7 @@ export function MobileMenuSheet({
               {bankDigitalEnabled && renderMenuItem({ view: 'bank-digital', label: 'Banco Digital (config)', icon: <Landmark className="w-4 h-4" /> })}
               {renderMenuItem({ view: 'credit-admin', label: 'Gestão de Crédito (config)', icon: <CreditCard className="w-4 h-4" /> })}
 
-              {paymentsEnabled && section('payments-admin', brand('payments').name, <CreditCard className="w-4 h-4" />, paymentsAdminMenuItems)}
+              {paymentsEnabled && section('payments-admin', brand('payments').name, <CreditCard className="w-4 h-4" />, filterAllowed(paymentsAdminMenuItems))}
 
               <div className="pt-3 pb-1 px-2">
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
@@ -335,7 +340,7 @@ export function MobileMenuSheet({
 
               {/* Gestão Financeira */}
               {hasGestaoFinanceira && (
-                <Collapsible defaultOpen={[...transacoes, ...allRelatoriosItems, ...cadastros].some(i => currentView === i.view)}>
+                <Collapsible defaultOpen={[...transacoes, ...transfers, ...providerTransfers, ...allRelatoriosItems, ...cadastros].some(i => currentView === i.view)}>
                   <CollapsibleTrigger asChild>
                     <Button variant="ghost" className="w-full justify-between h-11 text-base font-normal">
                       <span className="flex items-center gap-3">
@@ -346,7 +351,9 @@ export function MobileMenuSheet({
                     </Button>
                   </CollapsibleTrigger>
                   <CollapsibleContent className="pl-3 space-y-0.5 mt-0.5">
-                    {section('transacoes', 'Transações', <Receipt className="w-4 h-4" />, transacoes, undefined, true)}
+                    {section('transacoes', 'Movimentos', <Receipt className="w-4 h-4" />, transacoes,
+                      paymentsEnabled ? section('transfers', 'Transferências', <Activity className="w-4 h-4" />, transfers,
+                        providerTransfers.length ? section('provider-transfers', 'Transferências Pagando.net', <CreditCard className="w-4 h-4" />, providerTransfers, undefined, true) : undefined, true) : undefined, true)}
 
                     {(relatoriosMain.length > 0 || movimentacoes.length > 0 || pagarReceber.length > 0) && (
                       <Collapsible defaultOpen={allRelatoriosItems.some(i => currentView === i.view)}>
@@ -361,7 +368,7 @@ export function MobileMenuSheet({
                         </CollapsibleTrigger>
                         <CollapsibleContent className="pl-5 space-y-0.5 mt-0.5">
                           {relatoriosMain.map(renderMenuItem)}
-                          {section('movimentacoes', 'Movimentações', <Activity className="w-4 h-4" />, movimentacoes, undefined, true)}
+                          {section('movimentacoes', 'Demonstrativos', <Activity className="w-4 h-4" />, movimentacoes, undefined, true)}
                           {section('pagar-receber', 'Pagar/Receber', <CreditCard className="w-4 h-4" />, pagarReceber, undefined, true)}
                         </CollapsibleContent>
                       </Collapsible>
@@ -412,7 +419,7 @@ export function MobileMenuSheet({
               )}
 
               {/* Pagamentos (módulo opcional por empresa) */}
-              {section('payments', brand('payments').name, <CreditCard className="w-4 h-4" />, payments)}
+              {paymentsEnabled && section('payments', brand('payments').name, <CreditCard className="w-4 h-4" />, payments, section('payments-registry', 'Cadastros', <FolderCog className="w-4 h-4" />, filterAllowed(paymentsRegistryMenuItems), undefined, true))}
 
               {/* Ações de gestão */}
               {(isSupervisor || isGerente) && (

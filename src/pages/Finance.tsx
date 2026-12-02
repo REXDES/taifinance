@@ -75,6 +75,8 @@ import type { Database } from '@/integrations/supabase/types';
 import { usePermissions } from '@/hooks/usePermissions';
 import { recordViewUsage } from '@/hooks/useShortcutUsage';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
+import { canOpenEstablishments } from '@/lib/financeNavigation';
+import { PaymentsActivityPage } from '@/components/payments/PaymentsActivityPage';
 
 type AppRole = Database['public']['Enums']['app_role'];
 
@@ -124,6 +126,7 @@ export type FinanceView =
   | 'payments-registration'
   | 'payments-establishments'
   | 'payments-charges'
+  | 'payments-new-charge'
   | 'payments-transfer'
   | 'payments-seller-transfer'
   | 'payments-fees'
@@ -135,7 +138,7 @@ export type FinanceView =
   | 'boletos'
   | 'company-settings';
 
-const ADMIN_VIEWS: FinanceView[] = ['admin-dashboard', 'admin-users', 'admin-roles', 'admin-modules', 'audit-logs', 'bank-digital', 'credit-admin', 'payments-admin-dashboard', 'payments-admin-registration', 'payments-admin-settlements', 'payments-admin-settings', 'company-settings'];
+const ADMIN_VIEWS: FinanceView[] = ['admin-dashboard', 'admin-users', 'admin-roles', 'admin-modules', 'audit-logs', 'bank-digital', 'credit-admin', 'payments-admin-dashboard', 'payments-admin-registration', 'payments-establishments', 'payments-admin-settlements', 'payments-admin-settings', 'company-settings'];
 
 // Views available only in normal mode for supervisors
 const NORMAL_ONLY_VIEWS: FinanceView[] = [
@@ -174,8 +177,8 @@ const NORMAL_ONLY_VIEWS: FinanceView[] = [
   'payments-dashboard',
   'payments-movements',
   'payments-registration',
-  'payments-establishments',
   'payments-charges',
+  'payments-new-charge',
   'payments-transfer',
   'payments-seller-transfer',
   'payments-fees',
@@ -380,6 +383,9 @@ const Finance = () => {
   };
 
   const renderContent = () => {
+    if (currentView === 'payments-establishments' && !canOpenEstablishments(isSupervisor, effectiveMode)) {
+      return <div className="text-muted-foreground">Credenciamento disponível apenas no ADM.</div>;
+    }
     if (effectiveMode === 'admin' && currentView === 'admin-dashboard') {
       return <AdminDashboard />;
     }
@@ -500,13 +506,15 @@ const Finance = () => {
       case 'payments-dashboard':
         return paymentsEnabled ? <NectaDashboardPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-movements':
-        return paymentsEnabled ? <NectaMovementsPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <PaymentsActivityPage key={selectedCompanyId} companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-registration':
         return paymentsEnabled ? <NectaRegistrationPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-establishments':
         return paymentsEnabled ? <NectaEstablishmentsPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-charges':
-        return paymentsEnabled ? <NectaChargesPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <PaymentsActivityPage key={`activity:${selectedCompanyId}`} companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+      case 'payments-new-charge':
+        return paymentsEnabled ? <PaymentsActivityPage key={`create:${selectedCompanyId}`} companyId={selectedCompanyId} initialCreate onCloseCreate={() => replaceView('payments-charges')} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-transfer':
         return paymentsEnabled ? <NectaTransferPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
       case 'payments-seller-transfer':

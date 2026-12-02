@@ -1,5 +1,9 @@
 # Roadmap — Cobrança em um só lugar + Vendas/Recebimentos
 
+- [x] Reorganizar menus desktop/mobile: Movimentos, transferências agrupadas, cadastros compartilhados e credenciamento apenas no ADM.
+- [x] Unificar Vendas/Recebimentos com visões consolidada e analítica e atalho de emissão.
+- [x] Compactar tags do extrato mantendo criação imediata e validar navegação autenticada.
+
 - [x] Consulta de composição dos repasses com conferência de vínculo direto e total em centavos; aviso quando não comprovada.
 - [x] Agenda antecipável ao vivo por mês e consulta de vendas, sem estimar parcelas ou saldo restante não informados.
 - [x] Validar agenda real do Daniel, repasse de R$ 49.690,83, datas inválidas e telas no computador/celular.

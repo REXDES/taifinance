@@ -9,6 +9,7 @@ import {
   creditMenuItems,
   creditAdminMenuItems,
   paymentsMenuItems,
+  paymentsRegistryMenuItems,
   paymentsAdminMenuItems,
   type MenuItem,
 } from './financeMenuItems';
@@ -148,7 +149,7 @@ export function listSearchableScreens(ctx: SearchAccessContext): SearchableScree
       push(allowed(creditAdminMenuItems.filter(i => i.view !== 'credit-financier' || ctx.isFinancier)).map(fromMenu('Crédito')));
     }
   }
-  if (ctx.paymentsEnabled) push(allowed(paymentsMenuItems).map(fromMenu('Pagamentos')));
+  if (ctx.paymentsEnabled) push(allowed([...paymentsMenuItems, ...paymentsRegistryMenuItems]).map(fromMenu('Pagamentos')));
 
   if (ctx.isSupervisor || (ctx.isGerente && ctx.can('admin.companies'))) {
     push([screen('Configurações', 'company-settings', 'Configurações da Empresa')]);

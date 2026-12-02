@@ -70,6 +70,7 @@ import {
 import { FinanceView } from '@/pages/Finance';
 import { usePermissions } from '@/hooks/usePermissions';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
+import { canOpenEstablishments } from '@/lib/financeNavigation';
 
 interface Company {
   id: string;
@@ -122,6 +123,9 @@ import {
   creditMenuItems,
   creditAdminMenuItems,
   paymentsMenuItems,
+  paymentsRegistryMenuItems,
+  paymentsTransferMenuItems,
+  manualTransferMenuItem,
   paymentsAdminMenuItems,
 } from '@/components/finance/financeMenuItems';
 
@@ -164,9 +168,8 @@ export function FinanceSidebar({
   // Filter helper: hide sidebar items whose permission key is denied for this role.
   // Supervisor and unknown views always pass (unmapped views default to allowed).
   const filterAllowed = (items: MenuItem[]) =>
-    isAdminMode || isSupervisor
-      ? items
-      : items.filter(i => {
+    items.filter(i => i.view !== 'payments-establishments' || canOpenEstablishments(isSupervisor, accessMode)).filter(i => {
+          if (isAdminMode || isSupervisor) return true;
            const key = FINANCE_VIEW_PERMISSION_KEY[i.view];
            return !!key && can(key);
         });
@@ -212,6 +215,7 @@ export function FinanceSidebar({
           <Button
             variant="ghost"
             size="icon"
+            aria-label={item.label}
             className={cn("w-full", currentView === item.view && "bg-accent")}
             onClick={() => handleNavigate(item.view)}
           >
@@ -225,7 +229,7 @@ export function FinanceSidebar({
         key={item.view}
         variant="ghost"
         className={cn(
-          "w-full justify-start gap-2 text-foreground hover:bg-accent",
+          "w-full justify-start gap-2 text-foreground hover:bg-accent whitespace-normal h-auto min-h-9 text-left",
           currentView === item.view && "bg-accent"
         )}
         onClick={() => handleNavigate(item.view)}
@@ -275,6 +279,7 @@ export function FinanceSidebar({
                   variant="ghost"
                   size="icon"
                   className="w-6 h-6"
+                  aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
                   onClick={() => setCollapsed(!collapsed)}
                 >
                   {collapsed ? <PanelLeft className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
@@ -350,7 +355,7 @@ export function FinanceSidebar({
                 {renderMenuItem({ view: 'credit-admin', label: 'Gestão de Crédito (config)', icon: <CreditCard className="w-4 h-4" /> })}
 
                 {collapsed ? (
-                  paymentsAdminMenuItems.map(renderMenuItem)
+                  filterAllowed(paymentsAdminMenuItems).map(renderMenuItem)
                 ) : (
                   <Collapsible open={openGroup === 'payments'} onOpenChange={setGroup('payments')}>
                     <CollapsibleTrigger asChild>
@@ -362,7 +367,7 @@ export function FinanceSidebar({
                       </Button>
                     </CollapsibleTrigger>
                     <CollapsibleContent className="pl-4 space-y-1 mt-1">
-                      {paymentsAdminMenuItems.map(renderMenuItem)}
+                      {filterAllowed(paymentsAdminMenuItems).map(renderMenuItem)}
                     </CollapsibleContent>
                   </Collapsible>
                 )}
@@ -473,7 +478,7 @@ export function FinanceSidebar({
                 {/* Gestão Financeira (engloba Transações, Relatórios, Cadastros) */}
                 {collapsed ? (
                   <>
-                    {filterAllowed(transacoesMenuItems).map(renderMenuItem)}
+                    {filterAllowed(paymentsEnabled ? transacoesMenuItems.map(i => i.view === 'transfers' ? manualTransferMenuItem : i) : transacoesMenuItems).map(renderMenuItem)}
                     {filterAllowed(allRelatoriosItems).map(renderMenuItem)}
                     {filterAllowed(cadastrosMenuItems).map(renderMenuItem)}
                   </>
@@ -494,13 +499,29 @@ export function FinanceSidebar({
                           <Button variant="ghost" className="w-full justify-between text-foreground hover:bg-accent">
                             <span className="flex items-center gap-2">
                               <Receipt className="w-4 h-4" />
-                              Transações
+                              Movimentos
                             </span>
                             <ChevronRight className="w-4 h-4 transition-transform duration-200 group-data-[state=open]:rotate-90" />
                           </Button>
                         </CollapsibleTrigger>
                         <CollapsibleContent className="pl-4 space-y-1 mt-1">
-                          {filterAllowed(transacoesMenuItems).map(renderMenuItem)}
+                          {filterAllowed(transacoesMenuItems.filter(i => !paymentsEnabled || i.view !== 'transfers')).map(renderMenuItem)}
+                          {paymentsEnabled && filterAllowed([manualTransferMenuItem, ...paymentsTransferMenuItems]).length > 0 && (
+                            <Collapsible>
+                              <CollapsibleTrigger asChild>
+                                <Button variant="ghost" className="w-full justify-between text-foreground">
+                                  Transferências <ChevronRight className="h-4 w-4" />
+                                </Button>
+                              </CollapsibleTrigger>
+                              <CollapsibleContent className="pl-3 space-y-1">
+                                {filterAllowed([manualTransferMenuItem]).map(renderMenuItem)}
+                                {filterAllowed(paymentsTransferMenuItems).length > 0 && <Collapsible>
+                                  <CollapsibleTrigger asChild><Button variant="ghost" className="w-full justify-between whitespace-normal h-auto min-h-9 text-left">Transferências Pagando.net <ChevronRight className="h-4 w-4 shrink-0" /></Button></CollapsibleTrigger>
+                                  <CollapsibleContent className="pl-2">{filterAllowed(paymentsTransferMenuItems).map(renderMenuItem)}</CollapsibleContent>
+                                </Collapsible>}
+                              </CollapsibleContent>
+                            </Collapsible>
+                          )}
                         </CollapsibleContent>
                       </Collapsible>
 
@@ -523,7 +544,7 @@ export function FinanceSidebar({
                               <Button variant="ghost" className="w-full justify-between text-foreground hover:bg-accent">
                                 <span className="flex items-center gap-2">
                                   <Activity className="w-4 h-4" />
-                                  Movimentações
+                                  Demonstrativos
                                 </span>
                                 <ChevronRight className="w-4 h-4 transition-transform duration-200 group-data-[state=open]:rotate-90" />
                               </Button>
@@ -648,7 +669,7 @@ export function FinanceSidebar({
                 {/* Pagamentos - Necta (módulo opcional por empresa) */}
                 {paymentsEnabled && (
                   collapsed ? (
-                    filterAllowed(paymentsMenuItems).map(renderMenuItem)
+                    filterAllowed([...paymentsMenuItems, ...paymentsRegistryMenuItems]).map(renderMenuItem)
                   ) : (
                     <Collapsible open={openGroup === 'payments'} onOpenChange={setGroup('payments')}>
                       <CollapsibleTrigger asChild>
@@ -661,6 +682,10 @@ export function FinanceSidebar({
                       </CollapsibleTrigger>
                       <CollapsibleContent className="pl-4 space-y-1 mt-1">
                         {filterAllowed(paymentsMenuItems).map(renderMenuItem)}
+                        {filterAllowed(paymentsRegistryMenuItems).length > 0 && <Collapsible>
+                          <CollapsibleTrigger asChild><Button variant="ghost" className="w-full justify-between"><span className="flex items-center gap-2"><FolderCog className="h-4 w-4" />Cadastros</span><ChevronRight className="h-4 w-4" /></Button></CollapsibleTrigger>
+                          <CollapsibleContent className="pl-3">{filterAllowed(paymentsRegistryMenuItems).map(renderMenuItem)}</CollapsibleContent>
+                        </Collapsible>}
                       </CollapsibleContent>
                     </Collapsible>
                   )

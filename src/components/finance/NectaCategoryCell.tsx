@@ -100,7 +100,7 @@ export function NectaCategoryCell({
   };
 
   return (
-    <div className="flex flex-col gap-1 min-w-[180px]">
+    <div className="grid grid-cols-[minmax(0,1fr)_32px] gap-1 min-w-[180px]">
       <Select
         value={category || 'none'}
         disabled={saving}
@@ -117,6 +117,9 @@ export function NectaCategoryCell({
           {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
         </SelectContent>
       </Select>
+      <fieldset disabled={saving} className="min-w-0" aria-label="Tags do lançamento">
+        <TagPicker companyId={companyId} value={tags} onChange={saveTags} iconOnly />
+      </fieldset>
       {subcategories.length > 0 && (
         <Select
           value={subcategory || 'none'}
@@ -134,10 +137,6 @@ export function NectaCategoryCell({
           </SelectContent>
         </Select>
       )}
-      <fieldset disabled={saving} className="min-w-0" aria-label="Tags do lançamento">
-        <TagPicker companyId={companyId} value={tags} onChange={saveTags}
-          size="sm" placeholder="Selecionar tags..." className="text-xs" />
-      </fieldset>
       {categorySource && categorySource !== 'manual' && category && (
         <Badge variant="outline" className="w-fit text-[10px] bg-amber-500/10 text-amber-600 border-amber-500/30">
           Sugerida

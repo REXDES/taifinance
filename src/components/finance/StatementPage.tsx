@@ -25,12 +25,18 @@ import { NectaSettlementDrawer } from './NectaSettlementDrawer';
 import { NectaReceivablesDrawer } from './NectaReceivablesDrawer';
 import { parseLocalDate } from '@/lib/dateUtils';
 
-interface StatementPageProps { companyId: string; }
+interface StatementPageProps { companyId: string; paymentsOnly?: boolean; }
 
-export function StatementPage({ companyId }: StatementPageProps) {
+export function StatementPage({ companyId, paymentsOnly = false }: StatementPageProps) {
   const { accounts } = useAccounts(companyId);
   const { categories } = useTransactionCategories(companyId);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+  const visibleAccounts = paymentsOnly ? accounts.filter(a => a.is_mirror && a.source === 'necta') : accounts;
+  useEffect(() => {
+    if (!paymentsOnly) return;
+    const mirror = accounts.find(a => a.is_mirror && a.source === 'necta');
+    setSelectedAccountId(mirror?.id ?? '');
+  }, [companyId, paymentsOnly, accounts]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
   const [startDate, setStartDate] = useState('');
@@ -266,8 +272,8 @@ export function StatementPage({ companyId }: StatementPageProps) {
             <Select value={selectedAccountId || 'all'} onValueChange={(v) => setSelectedAccountId(v === 'all' ? '' : v)}>
               <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todas as contas</SelectItem>
-                {accounts.map((a) => (
+                {!paymentsOnly && <SelectItem value="all">Todas as contas</SelectItem>}
+                {visibleAccounts.map((a) => (
                   <SelectItem key={a.id} value={a.id}>
                     {a.name}{a.is_mirror ? ` (${paymentsBrandName()})` : ''}
                   </SelectItem>
@@ -306,7 +312,7 @@ export function StatementPage({ companyId }: StatementPageProps) {
           <div><Label>Data Final</Label><Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} /></div>
           <div className="md:col-span-3 lg:col-span-5">
             <Label>Tags</Label>
-            <TagPicker companyId={companyId} value={filterTagIds} onChange={setFilterTagIds} placeholder="Filtrar por tags..." />
+            <TagPicker companyId={companyId} value={filterTagIds} onChange={setFilterTagIds} iconOnly />
           </div>
         </div>
         {!hasValidFilter && (

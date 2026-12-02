@@ -113,18 +113,22 @@ export const creditAdminMenuItems: MenuItem[] = [
 
 export const paymentsMenuItems: MenuItem[] = [
   { view: 'payments-dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-  { view: 'payments-movements', label: 'Movimentações', icon: <ArrowRightLeft className="w-4 h-4" /> },
-  { view: 'payments-establishments', label: 'Pagadores', icon: <Users className="w-4 h-4" /> },
-  { view: 'payments-charges', label: 'Vendas/Recebimentos', icon: <Receipt className="w-4 h-4" /> },
+  { view: 'payments-new-charge', label: 'Nova Cobrança / Venda', icon: <Receipt className="w-4 h-4" /> },
+  { view: 'payments-charges', label: 'Vendas & Recebimentos', icon: <ArrowUpDown className="w-4 h-4" /> },
   { view: 'payments-pos', label: 'Maquininhas', icon: <Smartphone className="w-4 h-4" /> },
   { view: 'payments-fees', label: 'Minhas Taxas', icon: <Percent className="w-4 h-4" /> },
   { view: 'payments-transfer', label: 'Transferir saldo', icon: <ArrowRightLeft className="w-4 h-4" /> },
   { view: 'payments-seller-transfer', label: 'Transferir entre contas', icon: <ArrowRightLeft className="w-4 h-4" /> },
 ];
 
+export const paymentsRegistryMenuItems = cadastrosMenuItems.filter(i => ['clients-suppliers', 'categories', 'tags'].includes(i.view));
+export const paymentsTransferMenuItems = paymentsMenuItems.filter(i => ['payments-transfer', 'payments-seller-transfer'].includes(i.view));
+export const manualTransferMenuItem: MenuItem = { view: 'transfers', label: 'Transferências Manuais', icon: <ArrowRightLeft className="w-4 h-4" /> };
+
 export const paymentsAdminMenuItems: MenuItem[] = [
   { view: 'payments-admin-dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
   { view: 'payments-admin-registration', label: 'Cadastros', icon: <Building2 className="w-4 h-4" /> },
+  { view: 'payments-establishments', label: 'Credenciamento / Estabelecimentos', icon: <Users className="w-4 h-4" /> },
   { view: 'payments-admin-settlements', label: 'Liquidações', icon: <TrendingUp className="w-4 h-4" /> },
   { view: 'payments-admin-settings', label: 'Configurações', icon: <Settings className="w-4 h-4" /> },
 ];

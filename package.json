@@ -13,7 +13,8 @@
     "test:trade": "node --experimental-strip-types scripts/test-machine-trade.mts",
     "test:statement": "node --experimental-strip-types scripts/test-statement-balance.mts",
     "test:anticipation": "node --experimental-strip-types scripts/test-anticipation-settlement.mts",
-    "test:necta": "node --experimental-strip-types scripts/test-necta-receivables.mts"
+    "test:necta": "node --experimental-strip-types scripts/test-necta-receivables.mts",
+    "test:navigation": "node --experimental-strip-types scripts/test-finance-navigation.mts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

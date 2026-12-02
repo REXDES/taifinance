@@ -17,6 +17,7 @@ interface TagPickerProps {
   allowCreate?: boolean;
   className?: string;
   size?: 'sm' | 'default';
+  iconOnly?: boolean;
 }
 
 const PALETTE = ['#6366f1', '#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899', '#8b5cf6', '#14b8a6'];
@@ -29,6 +30,7 @@ export function TagPicker({
   allowCreate = true,
   className,
   size = 'default',
+  iconOnly = false,
 }: TagPickerProps) {
   const { tags, createTag } = useFinanceTags(companyId);
   const [open, setOpen] = useState(false);
@@ -72,11 +74,13 @@ export function TagPicker({
         <Button
           type="button"
           variant="outline"
-          size={size}
-          className={cn('justify-start font-normal min-h-9 h-auto py-1.5 w-full', className)}
+          size={iconOnly ? 'icon' : size}
+          aria-label={iconOnly ? `Tags${selected.length ? `: ${selected.map(t => t.name).join(', ')}` : ''}` : undefined}
+          title={iconOnly ? (selected.map(t => t.name).join(', ') || 'Selecionar ou criar tag') : undefined}
+          className={cn(iconOnly ? 'h-8 w-8 shrink-0 relative' : 'justify-start font-normal min-h-9 h-auto py-1.5 w-full', className)}
         >
-          <TagIcon className="w-3.5 h-3.5 mr-2 text-muted-foreground shrink-0" />
-          {selected.length === 0 ? (
+          <TagIcon className={cn('w-3.5 h-3.5 shrink-0', selected.length ? 'text-primary' : 'text-muted-foreground', !iconOnly && 'mr-2')} />
+          {iconOnly ? null : selected.length === 0 ? (
             <span className="text-muted-foreground">{placeholder}</span>
           ) : (
             <div className="flex flex-wrap gap-1">

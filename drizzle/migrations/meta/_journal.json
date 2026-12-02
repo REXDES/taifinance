@@ -162,6 +162,13 @@
       "when": 1796224048653,
       "tag": "0022_company_finance_module",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796225443356,
+      "tag": "0023_restrict_selected_security_policies",
+      "breakpoints": true
     }
   ]
 }

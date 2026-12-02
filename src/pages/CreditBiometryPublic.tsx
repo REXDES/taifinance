@@ -4,7 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Loader2, Camera, Upload, CheckCircle2, XCircle } from 'lucide-react';
 
-type Bio = { id: string; application_id: string; company_id: string; status: string };
+type Bio = { status: string };
 
 export default function CreditBiometryPublic() {
   const { token } = useParams<{ token: string }>();
@@ -26,11 +26,9 @@ export default function CreditBiometryPublic() {
   useEffect(() => {
     (async () => {
       if (!token) { setError('Token inválido'); setLoading(false); return; }
-      const { data, error } = await (supabase as any)
-        .from('credit_biometry')
-        .select('id, application_id, company_id, status')
-        .eq('public_token', token)
-        .maybeSingle();
+      const { data, error } = await supabase.functions.invoke('credit-biometry-analyze', {
+        body: { action: 'lookup', token },
+      });
       if (error || !data) { setError('Link não encontrado'); setLoading(false); return; }
       setBio(data);
       if (data.status === 'approved' || data.status === 'rejected') {

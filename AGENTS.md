@@ -1,5 +1,7 @@
 # AGENTS
 
+- Public biometry status is fetched through the token-validated analysis endpoint, never anonymous table/storage reads; statement receipts use company-folder RLS so authorized colleagues retain shared access.
+
 - AI help is guidance-only: reuse the global search catalog for current authorized shortcuts, authenticate company-scoped requests with the caller's RLS-backed client, keep conversations in memory and reset on company/mode changes so help cannot execute operations or carry context across companies.
 
 - Company finance-module availability uses the shared financeNavigation predicate across menus, search and content; preserve provider statements and shared registries for other enabled modules, while quick entry always belongs to finance. Module selection changes are supervisor-only and never delete financial data.

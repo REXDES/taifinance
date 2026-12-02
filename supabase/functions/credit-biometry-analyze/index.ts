@@ -81,7 +81,16 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   let bioId: string | null = null;
   try {
-    const { token, selfie_b64, doc_front_b64, doc_back_b64 } = await req.json();
+    const { action, token, selfie_b64, doc_front_b64, doc_back_b64 } = await req.json();
+    if (typeof token !== 'string' || !token.trim() || token.length > 256) {
+      return new Response(JSON.stringify({ error: 'Link inválido' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    // Public callers receive only status for the exact token, never identity data or storage URLs.
+    if (action === 'lookup') {
+      const { data, error } = await admin.from('credit_biometry').select('status').eq('public_token', token).maybeSingle();
+      if (error || !data) return new Response(JSON.stringify({ error: 'Link não encontrado' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ status: data.status }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
     if (!token || !selfie_b64 || !doc_front_b64) {
       return new Response(JSON.stringify({ error: "Parâmetros obrigatórios: token, selfie_b64, doc_front_b64" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }

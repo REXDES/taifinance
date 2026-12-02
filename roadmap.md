@@ -1,6 +1,6 @@
 # Roadmap — Cobrança em um só lugar + Vendas/Recebimentos
 
-- [ ] Corrigir e validar somente os oito alertas selecionados de permissões, biometria e comprovantes.
+- [x] Corrigir e validar somente os oito alertas selecionados de permissões, biometria e comprovantes; testes reais de bloqueio e acesso autorizado passaram, link público preservado.
 
 - [x] Ajuda com IA no cabeçalho: conversa contextual, atalhos permitidos e validação autenticada de perguntas, continuidade e navegação no computador/celular.
 

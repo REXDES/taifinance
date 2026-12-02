@@ -214,6 +214,12 @@ export function NectaChargesPage({ companyId, dialogOnly = false, externalOpen, 
     if (!silent) setSyncingAll(false);
     const err = error?.message ?? (data as any)?.error;
     if (err) { if (!silent) toast.error(err); return; }
+    const warning = (data as any)?.warning;
+    if (warning) {
+      if (!silent) toast.info(warning);
+      load();
+      return;
+    }
     if (!silent) toast.success(`${(data as any)?.synced ?? 0} cobrança(s) verificada(s)`);
     load();
   }, [companyId, load]);

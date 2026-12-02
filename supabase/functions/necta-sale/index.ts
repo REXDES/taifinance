@@ -189,9 +189,13 @@ Deno.serve(async (req) => {
 
       // Fluxo confirmado pelo suporte Necta: POST /auth com as credenciais do
       // usuário de API (Portal Necta → Tokens de API) e em seguida POST /sales.
-      // A credencial é da EMPRESA dona da cobrança e é cadastrada no Modo
-      // Administrativo (Pagamentos → Cadastro → Credenciais de cobrança).
-      const creds: NectaCreds | null = await companyCredentials(admin, sale.company_id);
+      // Resolve automaticamente a credencial pela empresa vinculada na Pagando.net.
+      let creds: NectaCreds | null;
+      try {
+        creds = await companyCredentials(admin, sale.company_id);
+      } catch (e) {
+        return json({ error: (e as Error).message }, 400);
+      }
       if (!creds) {
         return json({
           error: 'Esta empresa ainda não tem credencial de cobrança liberada — solicite ao administrador o cadastro em Pagamentos → Cadastro → Credenciais de cobrança.',
@@ -343,7 +347,12 @@ Deno.serve(async (req) => {
       const saleId = input?.sale_id;
       const { data: sale } = await admin.from('necta_sales').select('*').eq('id', saleId).maybeSingle();
       if (!sale) return json({ error: 'Cobrança não encontrada' }, 404);
-      const voidCreds: NectaCreds | null = await companyCredentials(admin, sale.company_id);
+      let voidCreds: NectaCreds | null;
+      try {
+        voidCreds = await companyCredentials(admin, sale.company_id);
+      } catch (e) {
+        return json({ error: (e as Error).message }, 400);
+      }
       try {
         if (sale.necta_sale_id) {
           await api(`/sales/${sale.necta_sale_id}/void`, 'POST', input?.amount ? { amount: toCents(input.amount) } : {}, undefined, voidCreds);
@@ -373,7 +382,12 @@ Deno.serve(async (req) => {
       if (!saleId) return json({ error: 'sale_id é obrigatório' }, 400);
       const { data: sale } = await admin.from('necta_sales').select('*').eq('id', saleId).maybeSingle();
       if (!sale) return json({ error: 'Cobrança não encontrada' }, 404);
-      const docCreds: NectaCreds | null = await companyCredentials(admin, sale.company_id);
+      let docCreds: NectaCreds | null;
+      try {
+        docCreds = await companyCredentials(admin, sale.company_id);
+      } catch (e) {
+        return json({ error: (e as Error).message }, 400);
+      }
 
       try {
         if (sale.necta_payment_link_id) {
@@ -457,15 +471,26 @@ Deno.serve(async (req) => {
 
     const results: any[] = [];
     const credsCache = new Map<string, NectaCreds | null>();
+    let missingCredsWarning: string | null = null;
     for (const sale of targets) {
       if (!sale.necta_sale_id && !sale.necta_payment_link_id) { results.push({ id: sale.id, skipped: 'não emitida' }); continue; }
       try {
         // A consulta precisa do mesmo contexto de seller usado na emissão, senão a
         // Necta responde com dados de outro escopo (ou nenhum) e a URL salva quebra.
         if (!credsCache.has(sale.company_id)) {
-          credsCache.set(sale.company_id, await companyCredentials(admin, sale.company_id));
+          try {
+            credsCache.set(sale.company_id, await companyCredentials(admin, sale.company_id));
+          } catch (credErr) {
+            missingCredsWarning = (credErr as Error).message;
+            credsCache.set(sale.company_id, null);
+          }
         }
         const saleCreds = credsCache.get(sale.company_id) ?? null;
+        if (!saleCreds) {
+          missingCredsWarning ??= 'Esta empresa ainda não tem credencial de cobrança liberada na Pagando.net.';
+          results.push({ id: sale.id, skipped: 'sem credencial' });
+          continue;
+        }
         const resp = sale.necta_sale_id
           ? await api(`/sales/${sale.necta_sale_id}`, 'GET', undefined, undefined, saleCreds)
           : await api(`/payment-links/${sale.necta_payment_link_id}`, 'GET', undefined, undefined, saleCreds);
@@ -501,7 +526,12 @@ Deno.serve(async (req) => {
         results.push({ id: sale.id, error: msg });
       }
     }
-    return json({ ok: true, synced: results.length, results });
+    return json({
+      ok: true,
+      synced: results.filter((r) => !r.skipped && !r.error).length,
+      results,
+      ...(missingCredsWarning ? { warning: missingCredsWarning, code: 'missing_company_credentials' } : {}),
+    });
   } catch (e) {
     console.error('necta-sale error:', e);
     return json({ error: (e as Error).message }, 500);

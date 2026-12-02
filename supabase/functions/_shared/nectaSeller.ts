@@ -172,6 +172,10 @@ export async function sellerCredentials(
 /**
  * Credencial de cobrança da EMPRESA do TAI Finance (usuário de API do Portal
  * Necta). É a empresa que é homologada como seller — não cada estabelecimento.
+ * Ordem de resolução:
+ * 1) necta_company_credentials (cadastro manual)
+ * 2) necta_seller_credentials por necta_seller_id resolvido via resolveCompanySellerId
+ * 3) provisionamento automático via POST /api-tokens (cria perfil próprio mínimo se necessário)
  */
 export async function companyCredentials(
   admin: any,
@@ -183,22 +187,65 @@ export async function companyCredentials(
   if (data?.client_secret && data?.secret_key) {
     return { clientSecret: data.client_secret, secretKey: data.secret_key };
   }
-  // Fallback automático: se a empresa já tem estabelecimento próprio vinculado na Pagando.net,
-  // usa/provisiona o token do seller via POST /api-tokens automaticamente.
-  const { data: ownEst } = await admin.from('necta_establishments')
-    .select('id, necta_establishment_id')
+
+  const sellerId = await resolveCompanySellerId(admin, companyId);
+  if (!sellerId) return null;
+
+  const { data: existingSellerCreds } = await admin.from('necta_seller_credentials')
+    .select('client_secret, secret_key')
+    .eq('necta_seller_id', sellerId)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existingSellerCreds?.client_secret && existingSellerCreds?.secret_key) {
+    return { clientSecret: existingSellerCreds.client_secret, secretKey: existingSellerCreds.secret_key };
+  }
+
+  // Localiza estabelecimento próprio ou com o mesmo sellerId; cria mínimo se não existir.
+  let { data: ownEst } = await admin.from('necta_establishments')
+    .select('id, company_id, necta_establishment_id, legal_name, trade_name')
     .eq('company_id', companyId)
     .eq('is_own_profile', true)
-    .not('necta_establishment_id', 'is', null)
     .maybeSingle();
-  if (ownEst?.id) {
-    try {
-      return await sellerCredentials(admin, ownEst.id);
-    } catch {
-      return null;
-    }
+
+  if (!ownEst) {
+    const { data: bySeller } = await admin.from('necta_establishments')
+      .select('id, company_id, necta_establishment_id, legal_name, trade_name')
+      .eq('company_id', companyId)
+      .eq('necta_establishment_id', sellerId)
+      .limit(1)
+      .maybeSingle();
+    ownEst = bySeller;
   }
-  return null;
+
+  if (!ownEst) {
+    const { data: comp } = await admin.from('companies')
+      .select('name, cnpj')
+      .eq('id', companyId)
+      .maybeSingle();
+    const doc = String(comp?.cnpj ?? '').replace(/\D/g, '') || '00000000000000';
+    const { data: createdEst, error: estErr } = await admin.from('necta_establishments')
+      .insert({
+        company_id: companyId,
+        is_own_profile: true,
+        necta_establishment_id: sellerId,
+        legal_name: comp?.name || 'Estabelecimento',
+        trade_name: comp?.name || 'Estabelecimento',
+        document: doc,
+        status: 'approved',
+      })
+      .select('id, company_id, necta_establishment_id, legal_name, trade_name')
+      .single();
+    if (estErr) throw new Error(`Falha ao preparar perfil próprio para credencial: ${estErr.message}`);
+    ownEst = createdEst;
+  } else if (!ownEst.necta_establishment_id) {
+    await admin.from('necta_establishments')
+      .update({ necta_establishment_id: sellerId })
+      .eq('id', ownEst.id);
+    ownEst = { ...ownEst, necta_establishment_id: sellerId };
+  }
+
+  return await provisionSellerCredentials(admin, ownEst);
 }
 
 /**

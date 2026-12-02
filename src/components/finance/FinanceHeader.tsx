@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ArrowLeft, LogOut, User as UserIcon, Users, Download, Shield, RefreshCw, Menu, Search } from 'lucide-react';
+import { ArrowLeft, LogOut, User as UserIcon, Users, Download, Shield, RefreshCw, Menu, Search, CircleHelp } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 
@@ -30,6 +30,7 @@ interface FinanceHeaderProps {
   showBackButton?: boolean;
   onBack?: () => void;
   onOpenSearch?: () => void;
+  onOpenHelp?: () => void;
   /** Espaço para o sino de pendências (renderizado ao lado da busca). */
   notificationsSlot?: ReactNode;
 }
@@ -47,6 +48,7 @@ export function FinanceHeader({
   showBackButton,
   onBack,
   onOpenSearch,
+  onOpenHelp,
   notificationsSlot,
 }: FinanceHeaderProps) {
   const initials = user?.user_metadata?.full_name
@@ -148,6 +150,7 @@ export function FinanceHeader({
           </>
         )}
         {notificationsSlot}
+        {onOpenHelp && <Button variant="ghost" size="icon" onClick={onOpenHelp} title="Ajuda com IA" aria-label="Abrir ajuda com IA" className="text-primary shrink-0"><CircleHelp className="h-5 w-5" /></Button>}
         <Button
           variant="ghost"
           size="icon"

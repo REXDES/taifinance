@@ -78,6 +78,7 @@ import { recordViewUsage } from '@/hooks/useShortcutUsage';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
 import { canOpenEstablishments, isFinanceViewAvailable } from '@/lib/financeNavigation';
 import { PaymentsActivityPage } from '@/components/payments/PaymentsActivityPage';
+import { AiHelpSheet } from '@/components/finance/AiHelpSheet';
 
 type AppRole = Database['public']['Enums']['app_role'];
 
@@ -235,6 +236,7 @@ const Finance = () => {
   const { can, loading: permissionsLoading } = usePermissions();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const isSupervisor = userRole?.role === 'supervisor';
   const isGerente = userRole?.role === 'gerente';
@@ -587,6 +589,7 @@ const Finance = () => {
           onSwitchMode={resetMode}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
+          onOpenHelp={() => setHelpOpen(true)}
           notificationsSlot={
             effectiveMode === 'normal' ? (
               <>
@@ -645,6 +648,14 @@ const Finance = () => {
       />
 
       <AccessModeDialog open={showAccessModeDialog} />
+      <AiHelpSheet
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
+        companyId={selectedCompanyId}
+        currentView={currentView}
+        onNavigate={changeView}
+        access={{ isAdminMode: effectiveMode === 'admin', isSupervisor, isGerente, can, financeEnabled, machinesEnabled, creditEnabled, isFinancier, anticipationEnabled, bankDigitalEnabled, paymentsEnabled }}
+      />
 
       <CreateCompanyDialog
         open={isCreateCompanyOpen}

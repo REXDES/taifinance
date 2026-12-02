@@ -12,7 +12,7 @@ export interface FinanceModuleAccess {
 }
 
 const FINANCIAL_VIEWS = new Set([
-  'dashboard', 'quick-entry', 'accounts', 'transactions', 'transfers',
+  'quick-entry', 'accounts', 'transactions', 'transfers',
   'payables-receivables', 'balance', 'statement', 'statement-import',
   'categories', 'tags', 'clients-suppliers', 'category-report', 'tag-report',
   'cash-flow', 'payables-receivables-report', 'payables-receivables-calendar',
@@ -22,6 +22,6 @@ const FINANCIAL_VIEWS = new Set([
 /** Shared provider registries and statements remain available in their own modules. */
 export function isFinanceViewAvailable(view: string, access: FinanceModuleAccess) {
   if (access.financeEnabled !== false || !FINANCIAL_VIEWS.has(view)) return true;
-  if (access.paymentsEnabled && ['statement', 'categories', 'tags', 'clients-suppliers'].includes(view)) return true;
+  if (access.paymentsEnabled && ['statement', 'categories', 'tags', 'clients-suppliers', 'payables-receivables-calendar'].includes(view)) return true;
   return !!access.machinesEnabled && view === 'clients-suppliers';
 }

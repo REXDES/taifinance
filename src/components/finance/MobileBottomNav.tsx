@@ -39,7 +39,7 @@ export function MobileBottomNav({ currentView, onChangeView, onOpenMenu, isAdmin
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="flex items-stretch h-16">
-        {tabs.filter(tab => isAdminMode || financeEnabled || tab.view === null).map((tab) => {
+        {tabs.filter(tab => isAdminMode || financeEnabled || tab.view === 'dashboard' || tab.view === null).map((tab) => {
           const isActive = tab.view !== null && currentView === tab.view;
           const handleClick = tab.action ?? (() => tab.view && onChangeView(tab.view));
 

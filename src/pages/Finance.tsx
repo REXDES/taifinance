@@ -17,7 +17,7 @@ import { BalanceSheetPage } from '@/components/finance/BalanceSheetPage';
 import { StatementPage } from '@/components/finance/StatementPage';
 import { StatementImportPage } from '@/components/finance/StatementImportPage';
 import { CategoriesPage } from '@/components/finance/CategoriesPage';
-import { FinanceDashboard } from '@/components/finance/FinanceDashboard';
+import { FinanceHome } from '@/components/finance/FinanceHome';
 import { AdminDashboard } from '@/components/finance/AdminDashboard';
 import { AdminUsersPage } from '@/components/admin/AdminUsersPage';
 import { AdminRolesPage } from '@/components/admin/AdminRolesPage';
@@ -453,13 +453,12 @@ const Finance = () => {
       }
     }
 
-    const dashboardFallback = financeEnabled
-      ? <FinanceDashboard companyId={selectedCompanyId} onNavigate={changeView} />
-      : <div className="text-muted-foreground">Módulo indisponível para esta empresa.</div>;
+    const dashboardFallback = <FinanceHome companyId={selectedCompanyId} onNavigate={changeView}
+      access={{ isAdminMode: false, isSupervisor, isGerente, can, financeEnabled, paymentsEnabled, machinesEnabled, creditEnabled, isFinancier, anticipationEnabled, bankDigitalEnabled }} />;
 
     switch (currentView) {
       case 'dashboard':
-        return <FinanceDashboard companyId={selectedCompanyId} onNavigate={changeView} />;
+        return dashboardFallback;
       case 'quick-entry':
         return <QuickEntryPage companyId={selectedCompanyId} />;
       case 'accounts':

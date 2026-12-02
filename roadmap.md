@@ -1,5 +1,8 @@
 # Roadmap — Cobrança em um só lugar + Vendas/Recebimentos
 
+- [x] Atalho do Calendário Financeiro no menu Pagando.net, inclusive sem Gestão Financeira; abertura real validada no computador/celular.
+- [x] Tela inicial mantém apenas atalhos inteligentes autorizados sem Gestão Financeira; validado na empresa Daniel, com configuração original restaurada.
+
 - [x] Incluir agenda dinâmica Pagando.net no calendário junto às demais contas; consulta real Rone Filho, detalhe e celular validados.
 - [x] Impedir dashboard geral em todos os caminhos quando Gestão Financeira estiver desativada; validado na empresa Daniel.
 

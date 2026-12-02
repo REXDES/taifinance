@@ -54,15 +54,16 @@ import { CompareLine, MarginLine } from './dashboard/CompareLine';
 interface FinanceDashboardProps {
   companyId: string;
   onNavigate?: (view: FinanceView) => void;
+  allowedShortcutViews?: readonly FinanceView[];
 }
 
-export function FinanceDashboard({ companyId, onNavigate }: FinanceDashboardProps) {
+export function FinanceDashboard({ companyId, onNavigate, allowedShortcutViews }: FinanceDashboardProps) {
   const { user } = useAuth();
   const { mode, atLeast } = useViewMode();
   const isVisual = mode === 'visual';
   const isDetailed = atLeast('detailed');
   const [showSubcategories, setShowSubcategories] = useState(false);
-  const shortcuts = useShortcutCards(user?.id, companyId);
+  const shortcuts = useShortcutCards(user?.id, companyId, allowedShortcutViews);
   const { accounts, groups, totalAtivo, totalPassivo, totalGeral, loading: accountsLoading } = useAccounts(companyId);
   
   const { categories } = useTransactionCategories(companyId);

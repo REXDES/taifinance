@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { FinanceView } from '@/pages/Finance';
+import { rankDashboardShortcuts } from '@/lib/dashboardShortcuts';
+import { paymentsMenuItems, machinesMenuItems, creditMenuItems } from '@/components/finance/financeMenuItems';
 import {
   Zap,
   CreditCard,
@@ -86,27 +88,13 @@ export function recordViewUsage(view: FinanceView, userId: string | undefined, c
  * Retorna os 6 atalhos do dashboard: os mais usados pelo usuário nesta
  * empresa; enquanto não houver histórico, usa os atalhos padrão.
  */
-export function useShortcutCards(userId: string | undefined, companyId: string): ShortcutDef[] {
+export function useShortcutCards(userId: string | undefined, companyId: string, allowedViews?: readonly FinanceView[]): ShortcutDef[] {
+  const allowedKey = allowedViews?.join(',');
   return useMemo(() => {
-    const defaults = DEFAULT_SHORTCUT_VIEWS
-      .map(v => SHORTCUT_CATALOG.find(c => c.view === v))
-      .filter((c): c is ShortcutDef => !!c);
-
-    if (!userId) return defaults;
-
-    const usage = readUsage(userId, companyId);
-    const ranked = SHORTCUT_CATALOG
-      .filter(c => (usage[c.view] || 0) > 0)
-      .sort((a, b) => (usage[b.view] || 0) - (usage[a.view] || 0));
-
-    if (ranked.length === 0) return defaults;
-
-    // Completa com os padrões caso o histórico tenha menos de 6 telas distintas.
-    const result = [...ranked];
-    for (const d of defaults) {
-      if (result.length >= 6) break;
-      if (!result.some(r => r.view === d.view)) result.push(d);
-    }
-    return result.slice(0, 6);
-  }, [userId, companyId]);
+    const extra: ShortcutDef[] = [...paymentsMenuItems, ...machinesMenuItems, ...creditMenuItems]
+      .filter((item, index, items) => !SHORTCUT_CATALOG.some(existing => existing.view === item.view) && items.findIndex(other => other.view === item.view) === index)
+      .map(item => ({ ...item, description: item.label }));
+    return rankDashboardShortcuts([...SHORTCUT_CATALOG, ...extra], DEFAULT_SHORTCUT_VIEWS,
+      userId ? readUsage(userId, companyId) : {}, allowedKey === undefined ? undefined : allowedKey.split(','));
+  }, [userId, companyId, allowedKey]);
 }

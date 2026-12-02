@@ -8,12 +8,14 @@ assert.equal(canOpenEstablishments(false, 'normal'), false);
 console.log('Credenciamento disponível somente para supervisor no ADM: OK');
 assert.equal(isFinanceViewAvailable('quick-entry', { financeEnabled: false, paymentsEnabled: true }), false);
 assert.equal(isFinanceViewAvailable('quick-entry', { financeEnabled: true }), true);
-for (const view of ['dashboard', 'accounts', 'transactions', 'transfers', 'balance', 'statement-import', 'payables-receivables']) {
+for (const view of ['accounts', 'transactions', 'transfers', 'balance', 'statement-import', 'payables-receivables']) {
   assert.equal(isFinanceViewAvailable(view, { financeEnabled: false }), false, view);
 }
 assert.equal(isFinanceViewAvailable('payments-dashboard', { financeEnabled: false, paymentsEnabled: true }), true);
-assert.equal(isFinanceViewAvailable('dashboard', { financeEnabled: false, paymentsEnabled: true }), false, 'Pagando.net habilitada não libera o dashboard geral');
-assert.equal(isFinanceViewAvailable('dashboard', { financeEnabled: false, machinesEnabled: true }), false, 'Máquinas habilitadas não liberam o dashboard geral');
+assert.equal(isFinanceViewAvailable('dashboard', { financeEnabled: false, paymentsEnabled: true }), true, 'Início preserva atalhos sem Gestão Financeira');
+assert.equal(isFinanceViewAvailable('dashboard', { financeEnabled: false, machinesEnabled: true }), true);
+assert.equal(isFinanceViewAvailable('payables-receivables-calendar', { financeEnabled: false, paymentsEnabled: true }), true, 'Calendário compartilhado com Pagando.net');
+assert.equal(isFinanceViewAvailable('payables-receivables-calendar', { financeEnabled: false, paymentsEnabled: false }), false);
 for (const view of ['statement', 'categories', 'tags', 'clients-suppliers']) {
   assert.equal(isFinanceViewAvailable(view, { financeEnabled: false, paymentsEnabled: true }), true, view);
 }

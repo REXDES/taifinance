@@ -205,6 +205,7 @@ export function NectaBatchSalesDrawer({ companyId, entry, onClose, agenda, child
               </div>
             </>
           )}
+          {children}
           </>}
         </div>
       </SheetContent>

@@ -9,7 +9,16 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { NectaAgenda, NectaFinanceSale, futureAgendaPeriod, nectaMoney } from '@/lib/nectaFinance';
 import { NectaBatchSalesDrawer } from './NectaBatchSalesDrawer';
-import { calendarAgendaDays, calendarAgendaPeriod, calendarReceivableCents } from '@/lib/financialCalendar';
+import {
+  CalendarSettledDay,
+  NectaSettledStatementItem,
+  calendarAgendaDays,
+  calendarAgendaPeriod,
+  calendarDayTotals,
+  calendarHistoryPeriod,
+  calendarSettledDays,
+} from '@/lib/financialCalendar';
+import type { StatementEntry } from '@/hooks/useAccountStatement';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { usePayablesReceivables } from '@/hooks/usePayablesReceivables';
 import { cn } from '@/lib/utils';
@@ -27,7 +36,9 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
 
   const startDate = format(startOfMonth(currentMonth), 'yyyy-MM-dd');
   const endDate = format(endOfMonth(currentMonth), 'yyyy-MM-dd');
+  const today = format(new Date(), 'yyyy-MM-dd');
   const period = calendarAgendaPeriod(startDate, endDate, futureAgendaPeriod().from);
+  const historyPeriod = calendarHistoryPeriod(startDate, endDate, today);
   const link = useQuery({
     queryKey: ['calendar-provider-link', companyId],
     enabled: paymentsEnabled && !!user && !authLoading,
@@ -51,13 +62,37 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
       return data;
     },
   });
+  const history = useQuery<{ items: NectaSettledStatementItem[]; warning?: string | null }>({
+    queryKey: ['necta-calendar-history', companyId, historyPeriod?.from, historyPeriod?.to],
+    enabled: !!historyPeriod && link.data === true && !!user && !authLoading,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      if (!historyPeriod) throw new Error('Período sem histórico.');
+      const { data, error } = await supabase.functions.invoke('necta-api', { body: {
+        action: 'banking_statement', company_id: companyId, start_date: historyPeriod.from, end_date: historyPeriod.to,
+      } });
+      if (error || data?.error) throw new Error(data?.error || 'Não foi possível consultar o histórico da Pagando.net.');
+      return data;
+    },
+  });
   const agendaDays = calendarAgendaDays(agenda.data?.agenda?.days ?? [], startDate, endDate);
+  const settledDays = useMemo(() => calendarSettledDays(history.data?.items ?? [], startDate, endDate), [history.data?.items, startDate, endDate]);
   const selectedProviderDay = agendaDays.find(day => day.date === selectedDay);
+  const selectedSettledDay = settledDays.find(day => day.date === selectedDay);
+  const selectedBatchEntry: StatementEntry | null = !selectedProviderDay && selectedSettledDay?.batchEntry ? {
+    id: selectedSettledDay.batchEntry.ref_id,
+    date: selectedSettledDay.batchEntry.date,
+    description: selectedSettledDay.batchEntry.description,
+    amount: Math.abs(Number(selectedSettledDay.batchEntry.amount) || 0),
+    type: 'income',
+    balance: 0,
+  } : null;
 
   const { payablesReceivables, loading } = usePayablesReceivables(companyId, {
     startDate,
     endDate,
-    status: ['pending']
+    status: ['pending', 'paid']
   });
 
   const days = useMemo(() => {
@@ -67,10 +102,16 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
   }, [currentMonth]);
 
   const getRecordsForDay = (day: Date) => {
-    return payablesReceivables.filter(record => 
-      isSameDay(parseLocalDate(record.due_date), day)
-    );
+    return payablesReceivables.filter(record => {
+      const refDate = record.status === 'paid' && record.paid_date ? record.paid_date : record.due_date;
+      return isSameDay(parseLocalDate(refDate), day);
+    });
   };
+  const getRecordsForIsoDate = (isoDate: string | null) => {
+    if (!isoDate) return [];
+    return payablesReceivables.filter(record => (record.status === 'paid' && record.paid_date ? record.paid_date : record.due_date) === isoDate);
+  };
+  const selectedLocalRecords = getRecordsForIsoDate(selectedDay);
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -114,13 +155,14 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
       {paymentsEnabled && <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">Agenda Pagando.net</span>
-          {(link.isFetching || agenda.isFetching) && <span role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Consultando...</span>}
-          {link.data && period && <Button variant="ghost" size="icon" aria-label="Atualizar agenda Pagando.net" title="Atualizar agenda Pagando.net" disabled={agenda.isFetching} onClick={() => agenda.refetch()}><RefreshCw className="h-4 w-4" /></Button>}
+          {(link.isFetching || agenda.isFetching || history.isFetching) && <span role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Consultando...</span>}
+          {link.data && (period || historyPeriod) && <Button variant="ghost" size="icon" aria-label="Atualizar agenda Pagando.net" title="Atualizar agenda Pagando.net" disabled={agenda.isFetching || history.isFetching} onClick={() => { if (period) agenda.refetch(); if (historyPeriod) history.refetch(); }}><RefreshCw className="h-4 w-4" /></Button>}
         </div>
-        {(link.error || agenda.error) && <p role="alert" className="text-sm text-destructive">Agenda indisponível. <Button variant="link" onClick={() => link.error ? link.refetch() : agenda.refetch()}>Tentar novamente</Button></p>}
-        {link.data && !period && <p className="text-sm text-muted-foreground">A Pagando.net disponibiliza nesta consulta somente a agenda futura, a partir de amanhã.</p>}
+        {(link.error || agenda.error || history.error) && <p role="alert" className="text-sm text-destructive">Dados da Pagando.net indisponíveis. <Button variant="link" onClick={() => { if (link.error) link.refetch(); if (agenda.error) agenda.refetch(); if (history.error) history.refetch(); }}>Tentar novamente</Button></p>}
+        {link.data && historyPeriod && settledDays.length > 0 && <p className="text-sm text-muted-foreground">Liquidado no período: {nectaMoney(settledDays.reduce((sum, day) => sum + day.total_cents, 0))}.</p>}
         {link.data && period && agenda.data?.agenda && <p className="text-sm text-muted-foreground">Recebíveis elegíveis no período: {nectaMoney(agendaDays.reduce((sum, day) => sum + (day.gross_cents ?? 0), 0))} · sem desconto de antecipação.</p>}
         {agenda.data?.warnings?.map(warning => <p key={warning} className="text-sm text-warning">{warning}</p>)}
+        {history.data?.warning && <p className="text-sm text-warning">{history.data.warning}</p>}
         {link.data && period && agenda.data && !agenda.data.agenda && <p className="text-sm text-warning">A Pagando.net não informou a agenda para este período.</p>}
       </div>}
 
@@ -144,12 +186,14 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
 
           {/* Days of the month */}
           {days.map(day => {
+            const dayIso = format(day, 'yyyy-MM-dd');
             const records = getRecordsForDay(day);
-            const payables = records.filter(r => r.type === 'payable');
-            const receivables = records.filter(r => r.type === 'receivable');
-            const providerDays = agendaDays.filter(item => item.date === format(day, 'yyyy-MM-dd'));
-            const totalPayable = payables.reduce((sum, r) => sum + (r.is_amount_pending ? 0 : Number(r.amount)), 0);
-            const totalReceivable = calendarReceivableCents(receivables, providerDays) / 100;
+            const providerDays = agendaDays.filter(item => item.date === dayIso);
+            const daySettled = settledDays.filter(item => item.date === dayIso);
+            const totals = calendarDayTotals(records, providerDays, daySettled);
+            const hasPlanned = totals.plannedPayableCents > 0 || totals.plannedReceivableCents > 0;
+            const hasRealized = totals.realizedPayableCents > 0 || totals.realizedReceivableCents > 0;
+            const hasAny = records.length > 0 || providerDays.length > 0 || daySettled.length > 0;
 
             return (
               <div
@@ -168,36 +212,43 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
                       key={record.id}
                       className={cn(
                         "text-xs p-1 rounded truncate",
-                        record.type === 'payable' 
-                          ? 'bg-destructive/10 text-destructive'
-                          : 'bg-success/10 text-success'
+                        record.status === 'paid'
+                          ? 'bg-muted text-muted-foreground'
+                          : record.type === 'payable'
+                            ? 'bg-destructive/10 text-destructive'
+                            : 'bg-success/10 text-success'
                       )}
-                      title={`${record.description} - ${formatCurrency(Number(record.amount))}`}
+                      title={`${record.description} (${record.status === 'paid' ? 'Realizado' : 'Previsto'}) - ${formatCurrency(Number(record.paid_amount ?? record.amount ?? 0))}`}
                     >
-                      {record.description}
+                      {record.status === 'paid' ? `✓ ${record.description}` : record.description}
                     </div>
                   ))}
+                  {daySettled.map(item => <div key={`settled-${item.date}`} className="text-xs p-1 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" title={`Pagando.net · Liquidado — ${nectaMoney(item.total_cents)}`}>Pagando.net · Liquidado<br />{nectaMoney(item.total_cents)}</div>)}
                   {providerDays.map(item => <div key={item.date} className="text-xs p-1 rounded bg-primary/10 text-primary" title={`Agenda elegível Pagando.net — ${nectaMoney(item.gross_cents)}`}>Pagando.net<br />{nectaMoney(item.gross_cents)}</div>)}
                   {records.length > 3 && (
                     <div className="text-xs text-muted-foreground">
                       +{records.length - 3} mais
                     </div>
                   )}
-                  {(records.length > 0 || providerDays.length > 0) && (
+                  {(hasPlanned || hasRealized) && (
                     <div className="mt-1 pt-1 border-t border-border/50 space-y-0.5">
-                      {totalPayable > 0 && (
-                        <div className="text-xs text-destructive font-medium">
-                          -{formatCurrency(totalPayable)}
+                      {hasRealized && (
+                        <div className="space-y-0.5">
+                          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Realizado</div>
+                          {totals.realizedPayableCents > 0 && <div className="text-xs text-destructive font-medium">-{formatCurrency(totals.realizedPayableCents / 100)}</div>}
+                          {totals.realizedReceivableCents > 0 && <div className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">+{formatCurrency(totals.realizedReceivableCents / 100)}</div>}
                         </div>
                       )}
-                      {totalReceivable > 0 && (
-                        <div className="text-xs text-success font-medium">
-                          +{formatCurrency(totalReceivable)}
+                      {hasPlanned && (
+                        <div className="space-y-0.5">
+                          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Previsto</div>
+                          {totals.plannedPayableCents > 0 && <div className="text-xs text-destructive font-medium">-{formatCurrency(totals.plannedPayableCents / 100)}</div>}
+                          {totals.plannedReceivableCents > 0 && <div className="text-xs text-success font-medium">+{formatCurrency(totals.plannedReceivableCents / 100)}</div>}
                         </div>
                       )}
                     </div>
                   )}
-                  {(records.length > 0 || providerDays.length > 0) && <Button variant="link" className="h-auto p-0 text-xs" onClick={() => setSelectedDay(format(day, 'yyyy-MM-dd'))}>Ver agenda</Button>}
+                  {hasAny && <Button variant="link" className="h-auto p-0 text-xs" onClick={() => setSelectedDay(dayIso)}>Ver agenda</Button>}
                 </div>
               </div>
             );
@@ -216,16 +267,44 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
           <div className="w-4 h-4 rounded bg-success/20" />
           <span className="text-sm text-muted-foreground">A Receber</span>
         </div>
+        <div className="flex items-center gap-2">
+          <div className="w-4 h-4 rounded bg-muted" />
+          <span className="text-sm text-muted-foreground">Realizado</span>
+        </div>
+        {paymentsEnabled && <div className="flex items-center gap-2"><div className="w-4 h-4 rounded bg-emerald-500/20" /><span className="text-sm text-muted-foreground">Pagando.net · Liquidado</span></div>}
         {paymentsEnabled && <div className="flex items-center gap-2"><div className="w-4 h-4 rounded bg-primary/20" /><span className="text-sm text-muted-foreground">Pagando.net · agenda elegível</span></div>}
       </div>
-      <NectaBatchSalesDrawer companyId={companyId} entry={null} onClose={() => setSelectedDay(null)} agenda={selectedProviderDay ? { day: selectedProviderDay, sales: agenda.data?.sales ?? [], warnings: agenda.data?.warnings ?? [] } : null}>
-        {payablesReceivables.some(item => item.due_date === selectedDay) && <section className="border-t pt-4 space-y-3"><h3 className="font-semibold">Demais contas do dia</h3>{payablesReceivables.filter(item => item.due_date === selectedDay).map(item => <div key={item.id} className="flex gap-3 justify-between"><div className="min-w-0"><p className="break-words">{item.description}</p><p className="text-xs text-muted-foreground">{item.type === 'payable' ? 'A pagar' : 'A receber'} · {item.source === 'necta' ? 'Cobrança Pagando.net' : 'TAI Finance'}</p></div><span className={cn('shrink-0', item.type === 'payable' ? 'text-destructive' : 'text-success')}>{item.is_amount_pending ? 'A definir' : formatCurrency(Number(item.amount))}</span></div>)}</section>}
+      <NectaBatchSalesDrawer companyId={companyId} entry={selectedBatchEntry} onClose={() => setSelectedDay(null)} agenda={selectedProviderDay ? { day: selectedProviderDay, sales: agenda.data?.sales ?? [], warnings: agenda.data?.warnings ?? [] } : null}>
+        {selectedSettledDay && selectedBatchEntry && selectedSettledDay.items.filter(i => i.ref_id !== selectedBatchEntry.id).length > 0 && (
+          <section className="border-t pt-4 space-y-2">
+            <h3 className="font-semibold">Outras movimentações Pagando.net do dia</h3>
+            {selectedSettledDay.items.filter(i => i.ref_id !== selectedBatchEntry.id).map(item => (
+              <div key={item.ref_id} className="flex gap-3 justify-between text-sm">
+                <div className="min-w-0">
+                  <p className="break-words">{item.event_label || item.description}</p>
+                  <p className="text-xs text-muted-foreground">{item.event_kind === 'bank_transfer' ? 'Repasse ao domicílio bancário' : 'Liquidado · Pagando.net'}</p>
+                </div>
+                <span className="shrink-0 font-medium">{formatCurrency(Math.abs(Number(item.amount) || 0))}</span>
+              </div>
+            ))}
+          </section>
+        )}
+        {selectedLocalRecords.length > 0 && <section className="border-t pt-4 space-y-3"><h3 className="font-semibold">Demais contas do dia</h3>{selectedLocalRecords.map(item => <div key={item.id} className="flex gap-3 justify-between"><div className="min-w-0"><p className="break-words">{item.description}</p><p className="text-xs text-muted-foreground">{item.status === 'paid' ? 'Realizado' : 'Previsto'} · {item.type === 'payable' ? 'A pagar' : 'A receber'} · {item.source === 'necta' ? 'Cobrança Pagando.net' : 'TAI Finance'}</p></div><span className={cn('shrink-0', item.type === 'payable' ? 'text-destructive' : 'text-success')}>{item.is_amount_pending && item.status !== 'paid' ? 'A definir' : formatCurrency(Number(item.paid_amount ?? item.amount ?? 0))}</span></div>)}</section>}
       </NectaBatchSalesDrawer>
-      <Dialog open={!!selectedDay && !selectedProviderDay} onOpenChange={open => { if (!open) setSelectedDay(null); }}>
+      <Dialog open={!!selectedDay && !selectedProviderDay && !selectedBatchEntry} onOpenChange={open => { if (!open) setSelectedDay(null); }}>
         <DialogContent className="overflow-y-auto max-h-[85vh]">
           <DialogHeader><DialogTitle>Agenda · {selectedDay ? format(parseLocalDate(selectedDay), 'dd/MM/yyyy') : ''}</DialogTitle></DialogHeader>
           <div className="divide-y">
-            {payablesReceivables.filter(item => item.due_date === selectedDay).map(item => <div key={item.id} className="py-3 flex gap-3 justify-between"><div className="min-w-0"><p className="break-words">{item.description}</p><p className="text-xs text-muted-foreground">{item.type === 'payable' ? 'A pagar' : 'A receber'} · {item.source === 'necta' ? 'Cobrança Pagando.net' : 'TAI Finance'}</p></div><span className={cn('shrink-0', item.type === 'payable' ? 'text-destructive' : 'text-success')}>{item.is_amount_pending ? 'A definir' : formatCurrency(Number(item.amount))}</span></div>)}
+            {selectedSettledDay?.items.map(item => (
+              <div key={item.ref_id} className="py-3 flex gap-3 justify-between">
+                <div className="min-w-0">
+                  <p className="break-words">{item.event_label || item.description}</p>
+                  <p className="text-xs text-muted-foreground">Realizado · {item.event_kind === 'bank_transfer' ? 'Repasse ao domicílio bancário' : 'Pagando.net'}</p>
+                </div>
+                <span className="shrink-0 text-emerald-700 dark:text-emerald-400 font-medium">{formatCurrency(Math.abs(Number(item.amount) || 0))}</span>
+              </div>
+            ))}
+            {selectedLocalRecords.map(item => <div key={item.id} className="py-3 flex gap-3 justify-between"><div className="min-w-0"><p className="break-words">{item.description}</p><p className="text-xs text-muted-foreground">{item.status === 'paid' ? 'Realizado' : 'Previsto'} · {item.type === 'payable' ? 'A pagar' : 'A receber'} · {item.source === 'necta' ? 'Cobrança Pagando.net' : 'TAI Finance'}</p></div><span className={cn('shrink-0', item.type === 'payable' ? 'text-destructive' : 'text-success')}>{item.is_amount_pending && item.status !== 'paid' ? 'A definir' : formatCurrency(Number(item.paid_amount ?? item.amount ?? 0))}</span></div>)}
           </div>
         </DialogContent>
       </Dialog>

@@ -1,5 +1,7 @@
 # AGENTS
 
+- Company finance-module availability uses the shared financeNavigation predicate across menus, search and content; preserve provider statements and shared registries for other enabled modules, while quick entry always belongs to finance. Module selection changes are supervisor-only and never delete financial data.
+
 - Render provider account labels through AccountName and resolve statement account names from module branding, not legacy stored names; this keeps the configured name and icon consistent without mutating financial records.
 
 - Payment navigation shortcuts reuse existing views and permission keys; activity tabs gate their original permissions and consolidated statements select only the provider mirror account, preserving company isolation and avoiding duplicate registries.

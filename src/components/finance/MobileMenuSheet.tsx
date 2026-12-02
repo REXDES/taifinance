@@ -48,7 +48,7 @@ import {
 import { FinanceView } from '@/pages/Finance';
 import { usePermissions } from '@/hooks/usePermissions';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
-import { canOpenEstablishments } from '@/lib/financeNavigation';
+import { canOpenEstablishments, isFinanceViewAvailable } from '@/lib/financeNavigation';
 import {
   type MenuItem,
   mainMenuItems,
@@ -100,6 +100,7 @@ interface MobileMenuSheetProps {
   onOpenUsers?: () => void;
   onOpenInvitations?: () => void;
   onOpenCompanySettings?: () => void;
+  financeEnabled?: boolean;
   machinesEnabled?: boolean;
   creditEnabled?: boolean;
   isFinancier?: boolean;
@@ -130,6 +131,7 @@ export function MobileMenuSheet({
   onOpenUsers,
   onOpenInvitations,
   onOpenCompanySettings,
+  financeEnabled = true,
   machinesEnabled = false,
   creditEnabled = false,
   isFinancier = false,
@@ -146,7 +148,7 @@ export function MobileMenuSheet({
 
   // Mesma regra do sidebar desktop: esconde itens sem permissão para o cargo.
   const filterAllowed = (items: MenuItem[]) =>
-    items.filter(i => i.view !== 'payments-establishments' || canOpenEstablishments(isSupervisor, accessMode)).filter(i => {
+    items.filter(i => isFinanceViewAvailable(i.view, { financeEnabled, paymentsEnabled, machinesEnabled })).filter(i => i.view !== 'payments-establishments' || canOpenEstablishments(isSupervisor, accessMode)).filter(i => {
           if (isAdminMode || isSupervisor) return true;
           const key = FINANCE_VIEW_PERMISSION_KEY[i.view];
           return !!key && can(key);
@@ -339,7 +341,7 @@ export function MobileMenuSheet({
               {bankDigitalEnabled && can('finance.bank_digital') && renderMenuItem(bankDigitalMenuItem)}
 
               {/* Gestão Financeira */}
-              {hasGestaoFinanceira && (
+              {financeEnabled && hasGestaoFinanceira && (
                 <Collapsible defaultOpen={[...transacoes, ...transfers, ...providerTransfers, ...allRelatoriosItems, ...cadastros].some(i => currentView === i.view)}>
                   <CollapsibleTrigger asChild>
                     <Button variant="ghost" className="w-full justify-between h-11 text-base font-normal">

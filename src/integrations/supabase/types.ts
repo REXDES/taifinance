@@ -843,6 +843,7 @@ export type Database = {
           credit_module_enabled: boolean
           email: string | null
           fantasy_name: string | null
+          finance_module_enabled: boolean
           id: string
           is_financiador: boolean
           machines_module_enabled: boolean
@@ -877,6 +878,7 @@ export type Database = {
           credit_module_enabled?: boolean
           email?: string | null
           fantasy_name?: string | null
+          finance_module_enabled?: boolean
           id?: string
           is_financiador?: boolean
           machines_module_enabled?: boolean
@@ -910,6 +912,7 @@ export type Database = {
           credit_module_enabled?: boolean
           email?: string | null
           fantasy_name?: string | null
+          finance_module_enabled?: boolean
           id?: string
           is_financiador?: boolean
           machines_module_enabled?: boolean

@@ -51,6 +51,7 @@ import { RentalsPage } from '@/components/machines/RentalsPage';
 import { MachineTradePage } from '@/components/machines/MachineTradePage';
 import { RentalsReportPage } from '@/components/machines/RentalsReportPage';
 import { PeoplePage } from '@/components/machines/PeoplePage';
+import { useCompanyFinanceFlag } from '@/hooks/useFinanceModule';
 import { useCompanyMachinesFlag } from '@/hooks/useMachinesModule';
 import { useCompanyCreditFlag, useCompanyFinancierFlag, useCompanyAnticipationFlag } from '@/hooks/useCreditModule';
 import { useCompanyBankDigitalFlag } from '@/hooks/useBankConnections';
@@ -75,7 +76,7 @@ import type { Database } from '@/integrations/supabase/types';
 import { usePermissions } from '@/hooks/usePermissions';
 import { recordViewUsage } from '@/hooks/useShortcutUsage';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
-import { canOpenEstablishments } from '@/lib/financeNavigation';
+import { canOpenEstablishments, isFinanceViewAvailable } from '@/lib/financeNavigation';
 import { PaymentsActivityPage } from '@/components/payments/PaymentsActivityPage';
 
 type AppRole = Database['public']['Enums']['app_role'];
@@ -265,20 +266,6 @@ const Finance = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveMode, showAccessModeDialog]);
 
-  // Impede que uma tela sem permissão permaneça aberta por estado anterior,
-  // atualização de cargo ou manipulação direta da navegação.
-  useEffect(() => {
-    if (permissionsLoading || isSupervisor || effectiveMode === 'admin') return;
-    const currentKey = FINANCE_VIEW_PERMISSION_KEY[currentView];
-    if (currentKey && can(currentKey)) return;
-
-    const firstAllowedView = NORMAL_ONLY_VIEWS.find(view => {
-      const key = FINANCE_VIEW_PERMISSION_KEY[view];
-      return !!key && can(key);
-    });
-    if (firstAllowedView && firstAllowedView !== currentView) replaceView(firstAllowedView);
-  }, [permissionsLoading, isSupervisor, effectiveMode, currentView, can]);
-
   useEffect(() => {
     const checkUserRole = async () => {
       if (authLoading || !user?.id) return;
@@ -337,12 +324,41 @@ const Finance = () => {
   }, [currentView]);
 
   const selectedCompany = companies.find(c => c.id === selectedCompanyId);
+  const { enabled: financeEnabled, loading: financeLoading, refetch: refetchFinanceFlag } = useCompanyFinanceFlag(selectedCompanyId);
   const { enabled: machinesEnabled, refetch: refetchMachinesFlag } = useCompanyMachinesFlag(selectedCompanyId);
   const { enabled: creditEnabled, refetch: refetchCreditFlag } = useCompanyCreditFlag(selectedCompanyId);
   const { enabled: isFinancier, refetch: refetchFinancierFlag } = useCompanyFinancierFlag(selectedCompanyId);
   const { enabled: anticipationEnabled, refetch: refetchAnticipationFlag } = useCompanyAnticipationFlag(selectedCompanyId);
   const { enabled: bankDigitalEnabled, refetch: refetchBankDigitalFlag } = useCompanyBankDigitalFlag(selectedCompanyId);
   const { enabled: paymentsEnabled, refetch: refetchPaymentsFlag } = useCompanyPaymentsFlag(selectedCompanyId);
+
+  const moduleAccess = { financeEnabled, paymentsEnabled, machinesEnabled };
+  useEffect(() => {
+    if (effectiveMode === 'admin' || financeLoading || !selectedCompanyId) return;
+    if (isFinanceViewAvailable(currentView, moduleAccess)) return;
+    const candidates: FinanceView[] = [
+      ...(paymentsEnabled ? ['payments-dashboard' as const] : []),
+      ...(machinesEnabled ? ['machines-dashboard' as const] : []),
+      ...(creditEnabled ? ['credit-applications' as const] : []),
+      'company-settings',
+    ];
+    const fallback = candidates.find(view => isSupervisor || can(FINANCE_VIEW_PERMISSION_KEY[view]));
+    if (fallback) replaceView(fallback);
+  }, [currentView, financeEnabled, financeLoading, paymentsEnabled, machinesEnabled, creditEnabled, effectiveMode, selectedCompanyId, isSupervisor, can]);
+
+  // Impede que uma tela sem permissão permaneça aberta por estado anterior,
+  // atualização de cargo ou manipulação direta da navegação.
+  useEffect(() => {
+    if (financeLoading || permissionsLoading || isSupervisor || effectiveMode === 'admin') return;
+    const currentKey = FINANCE_VIEW_PERMISSION_KEY[currentView];
+    if (currentKey && can(currentKey) && isFinanceViewAvailable(currentView, moduleAccess)) return;
+
+    const firstAllowedView = NORMAL_ONLY_VIEWS.find(view => {
+      const key = FINANCE_VIEW_PERMISSION_KEY[view];
+      return !!key && can(key) && isFinanceViewAvailable(view, moduleAccess);
+    });
+    if (firstAllowedView && firstAllowedView !== currentView) replaceView(firstAllowedView);
+  }, [permissionsLoading, financeLoading, financeEnabled, paymentsEnabled, machinesEnabled, isSupervisor, effectiveMode, currentView, can]);
 
   const handleCreateCompany = async (name: string, color: string) => {
     const result = await createCompany(name, color);
@@ -374,6 +390,7 @@ const Finance = () => {
     onOpenUsers: () => setShowUsers(true),
     onOpenInvitations: () => setShowInvitations(true),
     onOpenCompanySettings: () => changeView('company-settings'),
+    financeEnabled,
     machinesEnabled,
     creditEnabled,
     isFinancier,
@@ -405,7 +422,7 @@ const Finance = () => {
           showPicker
           showModulesTab
           onCancel={handleBack}
-          onSaved={() => { refetchMachinesFlag(); refetchCreditFlag(); refetchFinancierFlag(); refetchAnticipationFlag(); refetchBankDigitalFlag(); refetchPaymentsFlag(); }}
+          onSaved={() => { refetchFinanceFlag(); refetchMachinesFlag(); refetchCreditFlag(); refetchFinancierFlag(); refetchAnticipationFlag(); refetchBankDigitalFlag(); refetchPaymentsFlag(); }}
         />
       );
     }
@@ -417,6 +434,10 @@ const Finance = () => {
           <p className="text-muted-foreground">Selecione uma empresa para começar</p>
         </div>
       );
+    }
+
+    if (effectiveMode === 'normal' && (financeLoading || !isFinanceViewAvailable(currentView, moduleAccess))) {
+      return <div className="text-muted-foreground">{financeLoading ? 'Carregando módulos...' : 'Gestão Financeira desativada para esta empresa.'}</div>;
     }
 
     if (permissionsLoading) {
@@ -538,7 +559,7 @@ const Finance = () => {
           <CompanySettingsPage
             companyId={selectedCompanyId}
             onCancel={handleBack}
-            onSaved={() => { refetchMachinesFlag(); refetchCreditFlag(); refetchBankDigitalFlag(); refetchPaymentsFlag(); }}
+            onSaved={() => { refetchFinanceFlag(); refetchMachinesFlag(); refetchCreditFlag(); refetchBankDigitalFlag(); refetchPaymentsFlag(); }}
           />
         );
       default:
@@ -593,6 +614,7 @@ const Finance = () => {
         onChangeView={changeView}
         onOpenMenu={() => setMobileMenuOpen(true)}
         isAdminMode={effectiveMode === 'admin'}
+        financeEnabled={financeEnabled}
       />
 
       {/* Mobile full menu drawer */}
@@ -612,6 +634,7 @@ const Finance = () => {
           isSupervisor,
           isGerente,
           can,
+          financeEnabled,
           machinesEnabled,
           creditEnabled,
           isFinancier,

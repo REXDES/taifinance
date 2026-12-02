@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Home, Zap, ArrowUpDown, CreditCard, Menu } from 'lucide-react';
 import { FinanceView } from '@/pages/Finance';
@@ -7,6 +8,7 @@ interface MobileBottomNavProps {
   onChangeView: (view: FinanceView) => void;
   onOpenMenu: () => void;
   isAdminMode?: boolean;
+  financeEnabled?: boolean;
 }
 
 interface NavTab {
@@ -16,7 +18,7 @@ interface NavTab {
   action?: () => void;
 }
 
-export function MobileBottomNav({ currentView, onChangeView, onOpenMenu, isAdminMode }: MobileBottomNavProps) {
+export function MobileBottomNav({ currentView, onChangeView, onOpenMenu, isAdminMode, financeEnabled = true }: MobileBottomNavProps) {
   const tabs: NavTab[] = isAdminMode
     ? [
         { view: 'admin-dashboard', label: 'Dashboard', icon: <Home className="w-5 h-5" /> },
@@ -37,16 +39,17 @@ export function MobileBottomNav({ currentView, onChangeView, onOpenMenu, isAdmin
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="flex items-stretch h-16">
-        {tabs.map((tab) => {
+        {tabs.filter(tab => isAdminMode || financeEnabled || tab.view === null).map((tab) => {
           const isActive = tab.view !== null && currentView === tab.view;
           const handleClick = tab.action ?? (() => tab.view && onChangeView(tab.view));
 
           return (
-            <button
+            <Button
+              variant="ghost"
               key={tab.view ?? 'menu'}
               onClick={handleClick}
               className={cn(
-                'flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors',
+                'h-full rounded-none flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors',
                 isActive
                   ? 'text-primary'
                   : 'text-muted-foreground hover:text-foreground'
@@ -59,7 +62,7 @@ export function MobileBottomNav({ currentView, onChangeView, onOpenMenu, isAdmin
                 {tab.icon}
               </span>
               {tab.label}
-            </button>
+            </Button>
           );
         })}
       </div>

@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
-import { canOpenEstablishments } from '../src/lib/financeNavigation.ts';
+import { canOpenEstablishments, isFinanceViewAvailable } from '../src/lib/financeNavigation.ts';
 assert.equal(canOpenEstablishments(true, 'admin'), true);
 assert.equal(canOpenEstablishments(true, 'normal'), false);
 assert.equal(canOpenEstablishments(false, 'admin'), false);
 assert.equal(canOpenEstablishments(false, 'normal'), false);
 console.log('Credenciamento disponível somente para supervisor no ADM: OK');
+assert.equal(isFinanceViewAvailable('quick-entry', { financeEnabled: false, paymentsEnabled: true }), false);
+assert.equal(isFinanceViewAvailable('quick-entry', { financeEnabled: true }), true);
+for (const view of ['dashboard', 'accounts', 'transactions', 'transfers', 'balance', 'statement-import', 'payables-receivables']) {
+  assert.equal(isFinanceViewAvailable(view, { financeEnabled: false }), false, view);
+}
+assert.equal(isFinanceViewAvailable('payments-dashboard', { financeEnabled: false, paymentsEnabled: true }), true);
+for (const view of ['statement', 'categories', 'tags', 'clients-suppliers']) {
+  assert.equal(isFinanceViewAvailable(view, { financeEnabled: false, paymentsEnabled: true }), true, view);
+}
+assert.equal(isFinanceViewAvailable('clients-suppliers', { financeEnabled: false, machinesEnabled: true }), true);
+console.log('Gestão Financeira inclui Lance Rápido e preserva acessos compartilhados: OK');

@@ -13,6 +13,7 @@ import {
   paymentsAdminMenuItems,
   type MenuItem,
 } from './financeMenuItems';
+import { isFinanceViewAvailable } from '@/lib/financeNavigation';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
 
 export interface SearchableScreen {
@@ -29,6 +30,7 @@ export interface SearchAccessContext {
   isSupervisor: boolean;
   isGerente: boolean;
   can: (permissionKey: string) => boolean;
+  financeEnabled?: boolean;
   machinesEnabled: boolean;
   creditEnabled: boolean;
   isFinancier: boolean;
@@ -108,7 +110,7 @@ export function listSearchableScreens(ctx: SearchAccessContext): SearchableScree
   const out: SearchableScreen[] = [];
   const push = (screens: SearchableScreen[]) => {
     for (const s of screens) {
-      if (seen.has(s.view)) continue;
+      if (seen.has(s.view) || (!ctx.isAdminMode && !isFinanceViewAvailable(s.view, ctx))) continue;
       seen.add(s.view);
       out.push(s);
     }

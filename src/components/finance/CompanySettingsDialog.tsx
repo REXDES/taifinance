@@ -90,6 +90,7 @@ export function CompanySettingsContent({
   const [whatsappNotifyTime, setWhatsappNotifyTime] = useState('08:00');
 
   // Módulos
+  const [financeModuleEnabled, setFinanceModuleEnabled] = useState(true);
   const [machinesModuleEnabled, setMachinesModuleEnabled] = useState(false);
   const [creditModuleEnabled, setCreditModuleEnabled] = useState(false);
   const [anticipationModuleEnabled, setAnticipationModuleEnabled] = useState(false);
@@ -154,6 +155,7 @@ export function CompanySettingsContent({
         setWhatsappNotifyDaysBefore(d.whatsapp_notify_days_before || [0]);
         setWhatsappNotifyTime(d.whatsapp_notify_time || '08:00');
         setMachinesModuleEnabled(!!d.machines_module_enabled);
+        setFinanceModuleEnabled(d.finance_module_enabled !== false);
         setCreditModuleEnabled(!!d.credit_module_enabled);
         setAnticipationModuleEnabled(!!d.anticipation_module_enabled);
         setBankDigitalModuleEnabled(!!d.bank_digital_module_enabled);
@@ -168,7 +170,7 @@ export function CompanySettingsContent({
   };
 
   const handleSave = async () => {
-
+    if (!effectiveCompanyId) return;
     setSaving(true);
     try {
       const { error } = await supabase
@@ -177,6 +179,7 @@ export function CompanySettingsContent({
           whatsapp_notify_enabled: whatsappNotifyEnabled,
           whatsapp_notify_days_before: whatsappNotifyDaysBefore,
           whatsapp_notify_time: whatsappNotifyTime,
+          ...(showModulesTab ? { finance_module_enabled: financeModuleEnabled } : {}),
           machines_module_enabled: machinesModuleEnabled,
           credit_module_enabled: creditModuleEnabled,
           anticipation_module_enabled: anticipationModuleEnabled,
@@ -184,7 +187,7 @@ export function CompanySettingsContent({
           payments_module_enabled: paymentsModuleEnabled,
           necta_mirror_enabled: nectaMirrorEnabled,
         } as any)
-        .eq('id', effectiveCompanyId!);
+        .eq('id', effectiveCompanyId);
 
 
       if (error) throw error;
@@ -363,6 +366,12 @@ export function CompanySettingsContent({
 
         {showModulesTab && (
           <TabsContent value="modulos" className="mt-0 space-y-4">
+            <div className="border-b border-border py-4">
+              <div className="flex items-start justify-between gap-4">
+                <Label htmlFor="finance-module" className="text-base">Gestão Financeira (inclui Lance Rápido)</Label>
+                <Switch id="finance-module" checked={financeModuleEnabled} onCheckedChange={setFinanceModuleEnabled} />
+              </div>
+            </div>
             <div className="rounded-lg border border-border p-4 space-y-3">
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">

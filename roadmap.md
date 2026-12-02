@@ -1,6 +1,7 @@
 # Roadmap — Cobrança em um só lugar + Vendas/Recebimentos
 
 - [x] Padronizar nomes legados da conta Pagando.net e incluir o ícone nos seletores, contas, painel e relatórios, sem alterar registros financeiros.
+- [x] Permitir seleção da Gestão Financeira no ADM por empresa, incluindo Lance Rápido e todos os acessos.
 
 - [x] Reorganizar menus desktop/mobile: Movimentos, transferências agrupadas, cadastros compartilhados e credenciamento apenas no ADM.
 - [x] Unificar Vendas/Recebimentos com visões consolidada e analítica e atalho de emissão.

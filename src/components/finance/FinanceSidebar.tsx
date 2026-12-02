@@ -70,7 +70,7 @@ import {
 import { FinanceView } from '@/pages/Finance';
 import { usePermissions } from '@/hooks/usePermissions';
 import { FINANCE_VIEW_PERMISSION_KEY } from '@/lib/permissions';
-import { canOpenEstablishments } from '@/lib/financeNavigation';
+import { canOpenEstablishments, isFinanceViewAvailable } from '@/lib/financeNavigation';
 
 interface Company {
   id: string;
@@ -98,6 +98,7 @@ interface FinanceSidebarProps {
   onOpenUsers?: () => void;
   onOpenInvitations?: () => void;
   onOpenCompanySettings?: () => void;
+  financeEnabled?: boolean;
   machinesEnabled?: boolean;
   creditEnabled?: boolean;
   isFinancier?: boolean;
@@ -151,6 +152,7 @@ export function FinanceSidebar({
   onOpenUsers,
   onOpenInvitations,
   onOpenCompanySettings,
+  financeEnabled = true,
   machinesEnabled = false,
   creditEnabled = false,
   isFinancier = false,
@@ -168,7 +170,7 @@ export function FinanceSidebar({
   // Filter helper: hide sidebar items whose permission key is denied for this role.
   // Supervisor and unknown views always pass (unmapped views default to allowed).
   const filterAllowed = (items: MenuItem[]) =>
-    items.filter(i => i.view !== 'payments-establishments' || canOpenEstablishments(isSupervisor, accessMode)).filter(i => {
+    items.filter(i => isFinanceViewAvailable(i.view, { financeEnabled, paymentsEnabled, machinesEnabled })).filter(i => i.view !== 'payments-establishments' || canOpenEstablishments(isSupervisor, accessMode)).filter(i => {
           if (isAdminMode || isSupervisor) return true;
            const key = FINANCE_VIEW_PERMISSION_KEY[i.view];
            return !!key && can(key);
@@ -476,7 +478,7 @@ export function FinanceSidebar({
                 {bankDigitalEnabled && can('finance.bank_digital') && renderMenuItem(bankDigitalMenuItem)}
 
                 {/* Gestão Financeira (engloba Transações, Relatórios, Cadastros) */}
-                {collapsed ? (
+                {financeEnabled && (collapsed ? (
                   <>
                     {filterAllowed(paymentsEnabled ? transacoesMenuItems.map(i => i.view === 'transfers' ? manualTransferMenuItem : i) : transacoesMenuItems).map(renderMenuItem)}
                     {filterAllowed(allRelatoriosItems).map(renderMenuItem)}
@@ -588,7 +590,7 @@ export function FinanceSidebar({
                       </Collapsible>
                     </CollapsibleContent>
                   </Collapsible>
-                )}
+                ))}
 
                 {/* Máquinas & Locação (módulo opcional por empresa) */}
                 {machinesEnabled && (

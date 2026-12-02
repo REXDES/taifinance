@@ -155,6 +155,13 @@
       "when": 1796151095170,
       "tag": "0021_allow_statement_necta_ref_type",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796224048653,
+      "tag": "0022_company_finance_module",
+      "breakpoints": true
     }
   ]
 }

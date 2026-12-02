@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ChevronDown, ChevronRight, Tags as TagsIcon, TrendingDown, TrendingUp } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import { parseLocalDate } from '@/lib/dateUtils';
+import { AccountName } from '@/components/AccountName';
 
 
 interface TagReportPageProps {
@@ -382,7 +383,7 @@ export function TagReportPage({ companyId }: TagReportPageProps) {
                             </span>
                             <span className="truncate">{t.description || 'Sem descrição'}</span>
                             <span className="text-xs text-muted-foreground ml-2">
-                              {t.category?.name}{t.subcategory?.name ? ` / ${t.subcategory.name}` : ''} · {t.account?.name}
+                              {t.category?.name}{t.subcategory?.name ? ` / ${t.subcategory.name}` : ''} · <AccountName account={t.account} fallback="" />
                             </span>
                           </div>
                           <div className="md:ml-auto w-full md:w-64" onClick={(e) => e.stopPropagation()}>

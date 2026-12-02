@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight, TrendingUp, TrendingDown, Wallet, ArrowUpCir
 import { format, startOfMonth, endOfMonth, subMonths, isBefore, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { parseLocalDate } from '@/lib/dateUtils';
+import { AccountName } from '@/components/AccountName';
 
 // Entry unificado para exibir transações e transferências
 interface AccountEntry {
@@ -293,7 +294,7 @@ export function BalanceSheetPage({ companyId }: BalanceSheetPageProps) {
                   className="w-2 h-2 rounded-full" 
                   style={{ backgroundColor: account.color }} 
                 />
-                <span>{account.name}</span>
+                <AccountName account={account} />
                 {accountEntries.length > 0 && (
                   <span className="text-xs text-muted-foreground">
                     ({accountEntries.length} lançamentos)

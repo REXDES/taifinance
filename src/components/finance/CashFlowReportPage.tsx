@@ -18,6 +18,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parseLocalDate } from '@/lib/dateUtils';
+import { AccountName } from '@/components/AccountName';
 
 interface CashFlowReportPageProps {
   companyId: string;
@@ -519,7 +520,7 @@ export function CashFlowReportPage({ companyId }: CashFlowReportPageProps) {
                     className={entry.isInitialBalance ? 'bg-muted/50 font-medium' : ''}
                   >
                     <TableCell>{format(parseLocalDate(entry.date), 'dd/MM/yyyy')}</TableCell>
-                    <TableCell>{entry.accountName}</TableCell>
+                    <TableCell><AccountName account={{ name: entry.accountName }} /></TableCell>
                     <TableCell>{entry.category}</TableCell>
                     <TableCell className="max-w-[200px] truncate">{entry.description}</TableCell>
                     <TableCell className="text-right text-red-600">

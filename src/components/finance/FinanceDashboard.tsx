@@ -1,4 +1,5 @@
 import { useAccounts } from '@/hooks/useAccounts';
+import { AccountName } from '@/components/AccountName';
 import { useTransactions } from '@/hooks/useTransactions';
 import { useTransfers } from '@/hooks/useTransfers';
 import { usePatrimonialEvolution } from '@/hooks/usePatrimonialEvolution';
@@ -745,7 +746,7 @@ export function FinanceDashboard({ companyId, onNavigate }: FinanceDashboardProp
                       style={{ backgroundColor: account.color }}
                     />
                     <div>
-                      <p className="font-medium text-foreground">{account.name}</p>
+                      <p className="font-medium text-foreground"><AccountName account={account} /></p>
                       {account.group && (
                         <p className="text-xs text-muted-foreground">{account.group.name}</p>
                       )}
@@ -787,7 +788,7 @@ export function FinanceDashboard({ companyId, onNavigate }: FinanceDashboardProp
                     <div>
                       <p className="font-medium text-foreground">{transaction.subcategory?.name || transaction.category?.name || transaction.description}</p>
                       <p className="text-xs text-muted-foreground">
-                        {parseLocalDate(transaction.date).toLocaleDateString('pt-BR')} • {transaction.account?.name}
+                        {parseLocalDate(transaction.date).toLocaleDateString('pt-BR')} • <AccountName account={transaction.account} fallback="" />
                       </p>
                     </div>
                   </div>

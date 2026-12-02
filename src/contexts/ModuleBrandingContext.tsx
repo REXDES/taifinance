@@ -25,6 +25,12 @@ const BrandingContext = createContext<Ctx>({
 });
 
 let paymentsNameCache = MODULE_DEFAULTS.payments.name;
+const displayName = (key: ModuleKey, name?: string | null) => {
+  const value = name?.trim();
+  return !value || (key === 'payments' && /^(Conta )?Necta$/i.test(value))
+    ? MODULE_DEFAULTS[key].name
+    : value;
+};
 /** Nome atual do gateway para textos fora do React (toasts etc.). */
 export const paymentsBrandName = () => paymentsNameCache;
 
@@ -43,7 +49,7 @@ export function ModuleBrandingProvider({ children }: { children: ReactNode }) {
     const map: typeof rows = {};
     (data ?? []).forEach((r) => { map[r.module_key] = r; });
     setRows(map);
-    paymentsNameCache = map.payments?.display_name?.trim() || MODULE_DEFAULTS.payments.name;
+    paymentsNameCache = displayName('payments', map.payments?.display_name);
   }, [user?.id]);
 
   useEffect(() => { refetch(); }, [refetch]);
@@ -51,7 +57,7 @@ export function ModuleBrandingProvider({ children }: { children: ReactNode }) {
   const brand = useCallback((key: ModuleKey): ModuleBrand => {
     const r = rows[key];
     return {
-      name: r?.display_name?.trim() || MODULE_DEFAULTS[key].name,
+      name: displayName(key, r?.display_name),
       logo: r?.logo_url || null,
       color: r?.color || null,
     };

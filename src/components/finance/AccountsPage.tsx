@@ -1,4 +1,3 @@
-import { PaymentsBrandName } from '@/contexts/ModuleBrandingContext';
 import { useState } from 'react';
 import { useAccounts, Account, AccountGroup } from '@/hooks/useAccounts';
 import { Button } from '@/components/ui/button';
@@ -29,6 +28,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Plus, Pencil, Trash2, FolderPlus } from 'lucide-react';
 import { DeleteConfirmDialog } from '@/components/dialogs/DeleteConfirmDialog';
+import { AccountName } from '@/components/AccountName';
 
 interface AccountsPageProps {
   companyId: string;
@@ -441,12 +441,7 @@ export function AccountsPage({ companyId }: AccountsPageProps) {
                         />
                         <div>
                           <p className="font-medium flex items-center gap-2">
-                            {account.name}
-                            {account.is_mirror && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded border border-sky-500/30 bg-sky-500/10 text-sky-600">
-                                <PaymentsBrandName />
-                              </span>
-                            )}
+                            <AccountName account={account} />
                           </p>
                           {account.description && (
                             <p className="text-xs text-muted-foreground">{account.description}</p>

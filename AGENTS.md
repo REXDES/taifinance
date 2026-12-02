@@ -1,5 +1,7 @@
 # AGENTS
 
+- Render provider account labels through AccountName and resolve statement account names from module branding, not legacy stored names; this keeps the configured name and icon consistent without mutating financial records.
+
 - Payment navigation shortcuts reuse existing views and permission keys; activity tabs gate their original permissions and consolidated statements select only the provider mirror account, preserving company isolation and avoiding duplicate registries.
 - Establishment UI access uses the shared supervisor/admin-mode predicate in navigation and content; backend authorization remains independent because hiding a menu is not an authorization boundary.
 

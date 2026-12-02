@@ -24,6 +24,7 @@ import { NectaBatchSalesDrawer } from './NectaBatchSalesDrawer';
 import { NectaSettlementDrawer } from './NectaSettlementDrawer';
 import { NectaReceivablesDrawer } from './NectaReceivablesDrawer';
 import { parseLocalDate } from '@/lib/dateUtils';
+import { AccountName } from '@/components/AccountName';
 
 interface StatementPageProps { companyId: string; paymentsOnly?: boolean; }
 
@@ -275,7 +276,7 @@ export function StatementPage({ companyId, paymentsOnly = false }: StatementPage
                 {!paymentsOnly && <SelectItem value="all">Todas as contas</SelectItem>}
                 {visibleAccounts.map((a) => (
                   <SelectItem key={a.id} value={a.id}>
-                    {a.name}{a.is_mirror ? ` (${paymentsBrandName()})` : ''}
+                    <AccountName account={a} />
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -411,7 +412,7 @@ export function StatementPage({ companyId, paymentsOnly = false }: StatementPage
                         </div>
                         <TagBadges tags={rowTags[e.id]} className="mt-1 ml-6" />
                       </TableCell>
-                      {showAccountColumn && <TableCell className="text-muted-foreground">{e.accountName || '-'}</TableCell>}
+                      {showAccountColumn && <TableCell className="text-muted-foreground"><AccountName account={{ name: e.accountName }} /></TableCell>}
                       <TableCell className="text-muted-foreground">
                         {e.eventKind === 'opening_balance' ? (
                           '-'
@@ -428,7 +429,7 @@ export function StatementPage({ companyId, paymentsOnly = false }: StatementPage
                             onSaved={refetch}
                           />
                         ) : (
-                          e.category ? `${e.category}${e.subcategory ? ` / ${e.subcategory}` : ''}` : e.relatedAccount || '-'
+                          e.category ? `${e.category}${e.subcategory ? ` / ${e.subcategory}` : ''}` : <AccountName account={{ name: e.relatedAccount }} />
                         )}
                       </TableCell>
                       <TableCell className={`text-right ${e.type === 'neutral' ? 'text-muted-foreground' : e.type === 'income' || e.type === 'transfer_in' ? 'text-green-600' : 'text-red-600'}`}>

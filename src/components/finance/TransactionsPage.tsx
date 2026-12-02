@@ -45,6 +45,7 @@ import { parseLocalDate, todayISO, formatBR } from '@/lib/dateUtils';
 import { DrillDownBanner } from './DrillDownBanner';
 import { useDrillDown, type DrillRequest } from '@/lib/drillDown';
 import { exportSheet } from '@/lib/exportSheet';
+import { AccountName } from '@/components/AccountName';
 
 interface TransactionsPageProps {
   companyId: string;
@@ -383,7 +384,7 @@ export function TransactionsPage({ companyId }: TransactionsPageProps) {
                       <SelectContent>
                         {accounts.filter(mirrorFree => !mirrorFree.is_mirror).map((account) => (
                           <SelectItem key={account.id} value={account.id}>
-                            {account.name}
+                            <AccountName account={account} />
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -580,7 +581,7 @@ export function TransactionsPage({ companyId }: TransactionsPageProps) {
                     <SelectItem value="all">Todas</SelectItem>
                     {accounts.filter(mirrorFree => !mirrorFree.is_mirror).map((account) => (
                       <SelectItem key={account.id} value={account.id}>
-                        {account.name}
+                        <AccountName account={account} />
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -742,7 +743,7 @@ export function TransactionsPage({ companyId }: TransactionsPageProps) {
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell>{transaction.account?.name || '-'}</TableCell>
+                    <TableCell><AccountName account={transaction.account} /></TableCell>
                     <TableCell>
                       {transaction.subcategory ? (
                         <div>

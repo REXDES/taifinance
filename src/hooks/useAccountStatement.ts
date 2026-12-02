@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { parseLocalDate } from '@/lib/dateUtils';
+import { usePaymentsBrand } from '@/contexts/ModuleBrandingContext';
 
 export interface StatementEntry {
   id: string;
@@ -47,6 +48,10 @@ export function useAccountStatement(
   const [nectaWarning, setNectaWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  const paymentsName = usePaymentsBrand().name;
+  const displayAccount = useMemo(() => account?.is_mirror
+    ? { ...account, name: `Conta ${paymentsName}` }
+    : account, [account, paymentsName]);
 
   const hasFilter = !!accountId || !!categoryId || !!subcategoryId;
 
@@ -74,8 +79,8 @@ export function useAccountStatement(
           .eq('id', accountId)
           .single();
         if (accountError) throw accountError;
-        setAccount(accountData as any);
         mirrorAccount = (accountData as any)?.source === 'necta' || !!(accountData as any)?.is_mirror;
+        setAccount({ ...accountData, is_mirror: mirrorAccount });
       } else {
         setAccount(null);
       }
@@ -347,5 +352,5 @@ export function useAccountStatement(
     return { income, expense, net: income - expense };
   }, [entries]);
 
-  return { entries, account, nectaBalance, nectaWarning, loading, totals, refetch: fetchStatement };
+  return { entries, account: displayAccount, nectaBalance, nectaWarning, loading, totals, refetch: fetchStatement };
 }

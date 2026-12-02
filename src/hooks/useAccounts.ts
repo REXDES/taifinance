@@ -39,7 +39,11 @@ export function useAccounts(companyId: string | null) {
   const paymentsBrandName = usePaymentsBrand().name;
   // A conta espelhada é exibida com o nome configurado do módulo (ex.: "Conta Pagando.net").
   const displayAccounts = useMemo(
-    () => accounts.map(a => (a.source === 'necta' || a.is_mirror) ? { ...a, name: `Conta ${paymentsBrandName}` } : a),
+    () => accounts.map(a => (a.source === 'necta' || a.is_mirror) ? {
+      ...a,
+      name: `Conta ${paymentsBrandName}`,
+      description: a.description?.replace(/Necta/gi, paymentsBrandName) ?? null,
+    } : a),
     [accounts, paymentsBrandName],
   );
 

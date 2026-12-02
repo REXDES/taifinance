@@ -30,6 +30,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
 import { parseLocalDate, formatLocalISO } from '@/lib/dateUtils';
+import { AccountName } from '@/components/AccountName';
 
 interface DuplicateCandidate {
   id: string;
@@ -516,7 +517,7 @@ export function QuickEntryPage({ companyId }: QuickEntryPageProps) {
                   className="w-3 h-3 rounded-full flex-shrink-0"
                   style={{ backgroundColor: account.color }}
                 />
-                <span className="text-sm font-medium truncate flex-1">{account.name}</span>
+                <span className="text-sm font-medium truncate flex-1"><AccountName account={account} /></span>
                 {selectedAccountId === account.id && (
                   <Check className="w-4 h-4 text-primary flex-shrink-0" />
                 )}
@@ -546,7 +547,7 @@ export function QuickEntryPage({ companyId }: QuickEntryPageProps) {
                             className="w-3 h-3 rounded-full"
                             style={{ backgroundColor: account.color }}
                           />
-                          {account.name}
+                          <AccountName account={account} />
                         </div>
                       </SelectItem>
                     ))}

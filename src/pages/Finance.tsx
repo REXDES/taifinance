@@ -453,6 +453,10 @@ const Finance = () => {
       }
     }
 
+    const dashboardFallback = financeEnabled
+      ? <FinanceDashboard companyId={selectedCompanyId} onNavigate={changeView} />
+      : <div className="text-muted-foreground">Módulo indisponível para esta empresa.</div>;
+
     switch (currentView) {
       case 'dashboard':
         return <FinanceDashboard companyId={selectedCompanyId} onNavigate={changeView} />;
@@ -485,7 +489,7 @@ const Finance = () => {
       case 'payables-receivables-report':
         return <PayablesReceivablesReportPage companyId={selectedCompanyId} />;
       case 'payables-receivables-calendar':
-        return <PayablesReceivablesCalendarPage companyId={selectedCompanyId} />;
+        return <PayablesReceivablesCalendarPage key={selectedCompanyId} companyId={selectedCompanyId} paymentsEnabled={paymentsEnabled} />;
       case 'payables-receivables-flow':
         return <PayablesReceivablesFlowPage companyId={selectedCompanyId} />;
       case 'whatsapp-logs':
@@ -495,57 +499,57 @@ const Finance = () => {
       case 'clients-suppliers':
         return <ClientsSuppliersPage companyId={selectedCompanyId} />;
       case 'bank-digital':
-        return bankDigitalEnabled ? <BankDigitalPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return bankDigitalEnabled ? <BankDigitalPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-dashboard':
-        return machinesEnabled ? <MachinesDashboardPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <MachinesDashboardPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-inventory':
-        return machinesEnabled ? <MachinesPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <MachinesPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-maintenance':
-        return machinesEnabled ? <MaintenancePage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <MaintenancePage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-rentals':
-        return machinesEnabled ? <RentalsPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <RentalsPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-operators':
-        return machinesEnabled ? <PeoplePage companyId={selectedCompanyId} kind="operator" /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <PeoplePage companyId={selectedCompanyId} kind="operator" /> : dashboardFallback;
       case 'machines-mechanics':
-        return machinesEnabled ? <PeoplePage companyId={selectedCompanyId} kind="mechanic" /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <PeoplePage companyId={selectedCompanyId} kind="mechanic" /> : dashboardFallback;
       case 'machines-catalog':
-        return machinesEnabled ? <MachineCatalogPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <MachineCatalogPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-pricing':
-        return machinesEnabled ? <RentalPricingPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <RentalPricingPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-trade':
-        return machinesEnabled ? <MachineTradePage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <MachineTradePage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'machines-movements':
-        return machinesEnabled ? <MachineMovementsReportPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return machinesEnabled ? <MachineMovementsReportPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'credit-admin':
-        return creditEnabled ? <CreditAdminPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return creditEnabled ? <CreditAdminPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'credit-applications':
-        return creditEnabled ? <CreditApplicationsPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return creditEnabled ? <CreditApplicationsPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'credit-anticipation':
-        return creditEnabled && anticipationEnabled ? <AnticipationPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return creditEnabled && anticipationEnabled ? <AnticipationPage companyId={selectedCompanyId} /> : dashboardFallback;
         case 'credit-financier':
-        return creditEnabled && isFinancier ? <FinancierSettingsPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return creditEnabled && isFinancier ? <FinancierSettingsPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'credit-ignored':
-        return creditEnabled ? <CreditIgnoredOccurrencesPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return creditEnabled ? <CreditIgnoredOccurrencesPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-dashboard':
-        return paymentsEnabled ? <NectaDashboardPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <NectaDashboardPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-movements':
-        return paymentsEnabled ? <PaymentsActivityPage key={selectedCompanyId} companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <PaymentsActivityPage key={selectedCompanyId} companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-registration':
-        return paymentsEnabled ? <NectaRegistrationPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <NectaRegistrationPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-establishments':
-        return paymentsEnabled ? <NectaEstablishmentsPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <NectaEstablishmentsPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-charges':
-        return paymentsEnabled ? <PaymentsActivityPage key={`activity:${selectedCompanyId}`} companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <PaymentsActivityPage key={`activity:${selectedCompanyId}`} companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-new-charge':
-        return paymentsEnabled ? <PaymentsActivityPage key={`create:${selectedCompanyId}`} companyId={selectedCompanyId} initialCreate onCloseCreate={() => replaceView('payments-charges')} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <PaymentsActivityPage key={`create:${selectedCompanyId}`} companyId={selectedCompanyId} initialCreate onCloseCreate={() => replaceView('payments-charges')} /> : dashboardFallback;
       case 'payments-transfer':
-        return paymentsEnabled ? <NectaTransferPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <NectaTransferPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-seller-transfer':
-        return paymentsEnabled ? <SellerTransferPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <SellerTransferPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-fees':
-        return paymentsEnabled ? <NectaFeesPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <NectaFeesPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-pos':
-        return paymentsEnabled ? <NectaPosPage companyId={selectedCompanyId} /> : <FinanceDashboard companyId={selectedCompanyId} />;
+        return paymentsEnabled ? <NectaPosPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'payments-admin-dashboard':
         return <NectaAdminDashboardPage />;
       case 'payments-admin-registration':
@@ -565,7 +569,7 @@ const Finance = () => {
           />
         );
       default:
-        return <FinanceDashboard companyId={selectedCompanyId} />;
+        return dashboardFallback;
     }
   };
 

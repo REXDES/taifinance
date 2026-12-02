@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { calendarAgendaPeriod, calendarAgendaDays, calendarReceivableCents } from '../src/lib/financialCalendar.ts';
+assert.deepEqual(calendarAgendaPeriod('2026-12-01', '2026-12-31', '2026-12-03'), { from: '2026-12-03', to: '2026-12-31' });
+assert.equal(calendarAgendaPeriod('2026-11-01', '2026-11-30', '2026-12-03'), null);
+const day = { date: '2026-12-15', gross_cents: 4969083, debit_cents: null, contract_cents: null, fee_cents: 100000, net_cents: 4869083 };
+assert.equal(calendarReceivableCents([{ amount: 100, is_amount_pending: false }], [day]), 4979083, 'Combine TAI with scheduled provider amount, not anticipation net');
+assert.equal(calendarReceivableCents([{ amount: 100, is_amount_pending: true }], [day]), 4969083, 'Unknown local amounts do not enter totals');
+assert.deepEqual(calendarAgendaDays([day, { ...day, date: '2027-01-01' }], '2026-12-01', '2026-12-31'), [day]);
+assert.equal(calendarAgendaDays([{ ...day, gross_cents: null }], '2026-12-01', '2026-12-31')[0].gross_cents, null);
+console.log('Calendário: agenda futura, valores em centavos, soma com TAI e desconhecidos preservados: OK');

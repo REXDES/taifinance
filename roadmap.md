@@ -1,5 +1,8 @@
 # Roadmap — Cobrança em um só lugar + Vendas/Recebimentos
 
+- [x] Incluir agenda dinâmica Pagando.net no calendário junto às demais contas; consulta real Rone Filho, detalhe e celular validados.
+- [x] Impedir dashboard geral em todos os caminhos quando Gestão Financeira estiver desativada; validado na empresa Daniel.
+
 - [x] Corrigir e validar somente os oito alertas selecionados de permissões, biometria e comprovantes; testes reais de bloqueio e acesso autorizado passaram, link público preservado.
 
 - [x] Ajuda com IA no cabeçalho: conversa contextual, atalhos permitidos e validação autenticada de perguntas, continuidade e navegação no computador/celular.

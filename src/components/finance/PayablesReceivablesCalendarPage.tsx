@@ -1,23 +1,56 @@
 import { useState, useMemo } from 'react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths } from 'date-fns';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import { NectaAgenda, futureAgendaPeriod, nectaMoney } from '@/lib/nectaFinance';
+import { calendarAgendaDays, calendarAgendaPeriod, calendarReceivableCents } from '@/lib/financialCalendar';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { usePayablesReceivables } from '@/hooks/usePayablesReceivables';
 import { cn } from '@/lib/utils';
 import { parseLocalDate } from '@/lib/dateUtils';
 
 interface PayablesReceivablesCalendarPageProps {
   companyId: string;
+  paymentsEnabled?: boolean;
 }
 
-export function PayablesReceivablesCalendarPage({ companyId }: PayablesReceivablesCalendarPageProps) {
+export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = false }: PayablesReceivablesCalendarPageProps) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const { user, loading: authLoading } = useAuth();
 
   const startDate = format(startOfMonth(currentMonth), 'yyyy-MM-dd');
   const endDate = format(endOfMonth(currentMonth), 'yyyy-MM-dd');
+  const period = calendarAgendaPeriod(startDate, endDate, futureAgendaPeriod().from);
+  const link = useQuery({
+    queryKey: ['calendar-provider-link', companyId],
+    enabled: paymentsEnabled && !!user && !authLoading,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('companies').select('necta_seller_id').eq('id', companyId).single();
+      if (error) throw error;
+      return !!data.necta_seller_id;
+    },
+  });
+  const agenda = useQuery<{ agenda: NectaAgenda | null; warnings: string[] }>({
+    queryKey: ['necta-calendar-agenda', companyId, period?.from, period?.to],
+    enabled: !!period && link.data === true && !!user && !authLoading,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      if (!period) throw new Error('Período sem agenda futura.');
+      const { data, error } = await supabase.functions.invoke('necta-api', { body: {
+        action: 'receivables_agenda', company_id: companyId, start_date: period.from, end_date: period.to,
+      } });
+      if (error || data?.error) throw new Error(data?.error || 'Não foi possível consultar a agenda da Pagando.net.');
+      return data;
+    },
+  });
+  const agendaDays = calendarAgendaDays(agenda.data?.agenda?.days ?? [], startDate, endDate);
 
   const { payablesReceivables, loading } = usePayablesReceivables(companyId, {
     startDate,
@@ -41,8 +74,8 @@ export function PayablesReceivablesCalendarPage({ companyId }: PayablesReceivabl
     return new Intl.NumberFormat('pt-BR', {
       style: 'currency',
       currency: 'BRL',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
     }).format(value);
   };
 
@@ -61,22 +94,36 @@ export function PayablesReceivablesCalendarPage({ companyId }: PayablesReceivabl
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <h1 className="text-2xl font-bold text-foreground">Calendário Financeiro</h1>
         <div className="flex items-center gap-4">
-          <Button variant="outline" size="icon" onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}>
+          <Button variant="outline" size="icon" aria-label="Mês anterior" onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="text-lg font-medium min-w-[150px] text-center">
             {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
           </span>
-          <Button variant="outline" size="icon" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}>
+          <Button variant="outline" size="icon" aria-label="Próximo mês" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}>
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
       </div>
 
-      <Card className="p-4">
+      {paymentsEnabled && <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">Agenda Pagando.net</span>
+          {(link.isFetching || agenda.isFetching) && <span role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Consultando...</span>}
+          {link.data && period && <Button variant="ghost" size="icon" aria-label="Atualizar agenda Pagando.net" title="Atualizar agenda Pagando.net" disabled={agenda.isFetching} onClick={() => agenda.refetch()}><RefreshCw className="h-4 w-4" /></Button>}
+        </div>
+        {(link.error || agenda.error) && <p role="alert" className="text-sm text-destructive">Agenda indisponível. <Button variant="link" onClick={() => link.error ? link.refetch() : agenda.refetch()}>Tentar novamente</Button></p>}
+        {link.data && !period && <p className="text-sm text-muted-foreground">A Pagando.net disponibiliza nesta consulta somente a agenda futura, a partir de amanhã.</p>}
+        {link.data && period && agenda.data?.agenda && <p className="text-sm text-muted-foreground">Recebíveis elegíveis no período: {nectaMoney(agendaDays.reduce((sum, day) => sum + (day.gross_cents ?? 0), 0))} · sem desconto de antecipação.</p>}
+        {agenda.data?.warnings?.map(warning => <p key={warning} className="text-sm text-warning">{warning}</p>)}
+        {link.data && period && agenda.data && !agenda.data.agenda && <p className="text-sm text-warning">A Pagando.net não informou a agenda para este período.</p>}
+      </div>}
+
+      <Card className="p-2 sm:p-4 overflow-x-auto">
+        <div className="min-w-[760px]">
         {/* Week days header */}
         <div className="grid grid-cols-7 gap-1 mb-2">
           {weekDays.map(day => (
@@ -98,8 +145,9 @@ export function PayablesReceivablesCalendarPage({ companyId }: PayablesReceivabl
             const records = getRecordsForDay(day);
             const payables = records.filter(r => r.type === 'payable');
             const receivables = records.filter(r => r.type === 'receivable');
-            const totalPayable = payables.reduce((sum, r) => sum + Number(r.amount), 0);
-            const totalReceivable = receivables.reduce((sum, r) => sum + Number(r.amount), 0);
+            const providerDays = agendaDays.filter(item => item.date === format(day, 'yyyy-MM-dd'));
+            const totalPayable = payables.reduce((sum, r) => sum + (r.is_amount_pending ? 0 : Number(r.amount)), 0);
+            const totalReceivable = calendarReceivableCents(receivables, providerDays) / 100;
 
             return (
               <div
@@ -119,51 +167,64 @@ export function PayablesReceivablesCalendarPage({ companyId }: PayablesReceivabl
                       className={cn(
                         "text-xs p-1 rounded truncate",
                         record.type === 'payable' 
-                          ? 'bg-red-500/10 text-red-600'
-                          : 'bg-green-500/10 text-green-600'
+                          ? 'bg-destructive/10 text-destructive'
+                          : 'bg-success/10 text-success'
                       )}
                       title={`${record.description} - ${formatCurrency(Number(record.amount))}`}
                     >
                       {record.description}
                     </div>
                   ))}
+                  {providerDays.map(item => <div key={item.date} className="text-xs p-1 rounded bg-primary/10 text-primary" title={`Agenda elegível Pagando.net — ${nectaMoney(item.gross_cents)}`}>Pagando.net<br />{nectaMoney(item.gross_cents)}</div>)}
                   {records.length > 3 && (
                     <div className="text-xs text-muted-foreground">
                       +{records.length - 3} mais
                     </div>
                   )}
-                  {records.length > 0 && (
+                  {(records.length > 0 || providerDays.length > 0) && (
                     <div className="mt-1 pt-1 border-t border-border/50 space-y-0.5">
                       {totalPayable > 0 && (
-                        <div className="text-xs text-red-600 font-medium">
+                        <div className="text-xs text-destructive font-medium">
                           -{formatCurrency(totalPayable)}
                         </div>
                       )}
                       {totalReceivable > 0 && (
-                        <div className="text-xs text-green-600 font-medium">
+                        <div className="text-xs text-success font-medium">
                           +{formatCurrency(totalReceivable)}
                         </div>
                       )}
                     </div>
                   )}
+                  {(records.length > 0 || providerDays.length > 0) && <Button variant="link" className="h-auto p-0 text-xs" onClick={() => setSelectedDay(format(day, 'yyyy-MM-dd'))}>Ver agenda</Button>}
                 </div>
               </div>
             );
           })}
         </div>
+        </div>
       </Card>
 
       {/* Legend */}
-      <div className="flex gap-4 justify-center">
+      <div className="flex flex-wrap gap-4 justify-center">
         <div className="flex items-center gap-2">
-          <div className="w-4 h-4 rounded bg-red-500/20" />
+          <div className="w-4 h-4 rounded bg-destructive/20" />
           <span className="text-sm text-muted-foreground">A Pagar</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-4 h-4 rounded bg-green-500/20" />
+          <div className="w-4 h-4 rounded bg-success/20" />
           <span className="text-sm text-muted-foreground">A Receber</span>
         </div>
+        {paymentsEnabled && <div className="flex items-center gap-2"><div className="w-4 h-4 rounded bg-primary/20" /><span className="text-sm text-muted-foreground">Pagando.net · agenda elegível</span></div>}
       </div>
+      <Dialog open={!!selectedDay} onOpenChange={open => { if (!open) setSelectedDay(null); }}>
+        <DialogContent className="overflow-y-auto max-h-[85vh]">
+          <DialogHeader><DialogTitle>Agenda · {selectedDay ? format(parseLocalDate(selectedDay), 'dd/MM/yyyy') : ''}</DialogTitle></DialogHeader>
+          <div className="divide-y">
+            {payablesReceivables.filter(item => item.due_date === selectedDay).map(item => <div key={item.id} className="py-3 flex gap-3 justify-between"><div className="min-w-0"><p className="break-words">{item.description}</p><p className="text-xs text-muted-foreground">{item.type === 'payable' ? 'A pagar' : 'A receber'} · {item.source === 'necta' ? 'Cobrança Pagando.net' : 'TAI Finance'}</p></div><span className={cn('shrink-0', item.type === 'payable' ? 'text-destructive' : 'text-success')}>{item.is_amount_pending ? 'A definir' : formatCurrency(Number(item.amount))}</span></div>)}
+            {agendaDays.filter(item => item.date === selectedDay).map(item => <div key={item.date} className="py-3 space-y-1"><p className="font-medium text-primary">Pagando.net · {nectaMoney(item.gross_cents)}</p><p className="text-sm text-muted-foreground">Agenda elegível de recebíveis, sem desconto da simulação de antecipação. A consulta não identifica as vendas ou parcelas de origem.</p></div>)}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

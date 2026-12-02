@@ -12,6 +12,8 @@ for (const view of ['dashboard', 'accounts', 'transactions', 'transfers', 'balan
   assert.equal(isFinanceViewAvailable(view, { financeEnabled: false }), false, view);
 }
 assert.equal(isFinanceViewAvailable('payments-dashboard', { financeEnabled: false, paymentsEnabled: true }), true);
+assert.equal(isFinanceViewAvailable('dashboard', { financeEnabled: false, paymentsEnabled: true }), false, 'Pagando.net habilitada não libera o dashboard geral');
+assert.equal(isFinanceViewAvailable('dashboard', { financeEnabled: false, machinesEnabled: true }), false, 'Máquinas habilitadas não liberam o dashboard geral');
 for (const view of ['statement', 'categories', 'tags', 'clients-suppliers']) {
   assert.equal(isFinanceViewAvailable(view, { financeEnabled: false, paymentsEnabled: true }), true, view);
 }

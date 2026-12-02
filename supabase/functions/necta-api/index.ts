@@ -695,6 +695,177 @@ Deno.serve(async (req) => {
       });
     }
 
+    // ------------------------------------------- Dashboard Híbrido (Pagando.net ao vivo + Tai Finance)
+    if (input?.action === 'dashboard_summary') {
+      const companyId = String(input?.company_id ?? '');
+      if (!companyId) return json({ error: 'company_id é obrigatório' }, 400);
+      const { data: hasAccess } = await supabase.rpc('has_company_access', { _user_id: userId, _company_id: companyId });
+      if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const startDate = String(input?.start_date ?? `${todayStr.slice(0, 7)}-01`).slice(0, 10);
+      const endDate = String(input?.end_date ?? todayStr).slice(0, 10);
+
+      const sellerId = await resolveCompanySellerId(admin, companyId);
+      if (sellerId) {
+        // Auto-provisiona credencial individual em segundo plano se ainda não existir
+        companyCredentials(admin, companyId).catch(() => null);
+      }
+
+      const [liveSalesRaw, localSalesRes] = await Promise.all([
+        sellerId
+          ? nectaRequest('/sales', 'GET', undefined, { sellerId, page: 1, limit: 200 }, marketplaceCreds())
+              .then((r: any) => (Array.isArray(r) ? r : (r?.data ?? r?.items ?? [])))
+              .catch(() => [])
+          : Promise.resolve([]),
+        admin
+          .from('necta_sales')
+          .select('id, necta_sale_id, amount, status, payment_method, is_recurring, paid_at, created_at')
+          .eq('company_id', companyId),
+      ]);
+
+      const normStatus = (raw: any): 'paid' | 'pending' | 'canceled' | 'reverted' => {
+        const s = String(raw ?? '').toUpperCase();
+        if (/PAID|APPROV|CONFIRM|SETTL|SUCCEED|CONCLU/.test(s)) return 'paid';
+        if (/REVERT|REFUND|ESTORN|CHARGEBACK/.test(s)) return 'reverted';
+        if (/CANCEL|EXPIR|FAIL|REFUS|DENI|NEGAD/.test(s)) return 'canceled';
+        return 'pending';
+      };
+      const normMethod = (raw: any): { type: string; label: string } => {
+        const m = String(raw ?? '').toUpperCase();
+        if (m.includes('PIX')) return { type: 'PIX', label: 'PIX' };
+        if (m.includes('SLIP') || m.includes('BOLETO')) return { type: 'BANK_SLIP', label: 'Boleto' };
+        if (m.includes('DEBIT')) return { type: 'DEBIT', label: 'Débito' };
+        if (m.includes('CREDIT') || m.includes('CARD')) return { type: 'CREDIT', label: 'Crédito' };
+        return { type: 'OTHER', label: 'Outros' };
+      };
+
+      type UnifiedSale = {
+        id: string;
+        date: string;
+        amountCents: number;
+        status: 'paid' | 'pending' | 'canceled' | 'reverted';
+        method: { type: string; label: string };
+        isRecurring: boolean;
+      };
+
+      const seenNectaIds = new Set<string>();
+      const unified: UnifiedSale[] = [];
+
+      for (const s of (liveSalesRaw as any[])) {
+        const sid = String(s?.id ?? '');
+        if (sid) seenNectaIds.add(sid);
+        const dateStr = String(s?.saleDate ?? s?.paidAt ?? s?.createdAt ?? '').slice(0, 10);
+        if (!dateStr) continue;
+        const stRaw = typeof s?.status === 'object' ? (s?.status?.name ?? s?.status?.code ?? s?.status?.status) : s?.status;
+        unified.push({
+          id: sid || crypto.randomUUID(),
+          date: dateStr,
+          amountCents: Math.round(Number(s?.totalAmount ?? s?.amount ?? 0)),
+          status: normStatus(stRaw),
+          method: normMethod(s?.paymentMethod ?? s?.paymentType ?? s?.type),
+          isRecurring: Boolean(s?.isRecurring),
+        });
+      }
+
+      const localRows: any[] = localSalesRes?.data ?? [];
+      for (const r of localRows) {
+        if (r?.necta_sale_id && seenNectaIds.has(String(r.necta_sale_id))) continue;
+        const dateStr = String(r?.paid_at ?? r?.created_at ?? '').slice(0, 10);
+        if (!dateStr) continue;
+        unified.push({
+          id: String(r.id),
+          date: dateStr,
+          amountCents: Math.round(Number(r?.amount ?? 0) * 100),
+          status: normStatus(r?.status),
+          method: normMethod(r?.payment_method),
+          isRecurring: Boolean(r?.is_recurring),
+        });
+      }
+
+      const msDay = 86400000;
+      const startMs = new Date(`${startDate}T00:00:00Z`).getTime();
+      const endMs = new Date(`${endDate}T00:00:00Z`).getTime();
+      const spanDays = Math.max(1, Math.round((endMs - startMs) / msDay) + 1);
+      const prevEndStr = new Date(startMs - msDay).toISOString().slice(0, 10);
+      const prevStartStr = new Date(startMs - spanDays * msDay).toISOString().slice(0, 10);
+
+      const summary = {
+        totalSales: 0,
+        totalAmount: 0,
+        paid: { count: 0, amount: 0 },
+        pending: { count: 0, amount: 0 },
+        canceled: { count: 0, amount: 0 },
+        reverted: { count: 0, amount: 0 },
+      };
+      let previousPaidTotal = 0;
+      const methodMap = new Map<string, { type: string; label: string; total: number; count: number }>();
+
+      const monthKeys: string[] = [];
+      const endYear = Number(endDate.slice(0, 4));
+      const endMonth = Number(endDate.slice(5, 7)) - 1;
+      const PT_MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+      const monthTotals = new Map<string, number>();
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(Date.UTC(endYear, endMonth - i, 1));
+        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        monthKeys.push(key);
+        monthTotals.set(key, 0);
+      }
+
+      let openAmount = 0, openCount = 0, paidAmount = 0, paidCount = 0;
+      const recurringCount = localRows.filter((r: any) => r.is_recurring).length;
+
+      for (const s of unified) {
+        if (s.status === 'pending') {
+          openAmount += s.amountCents;
+          openCount++;
+        }
+        if (s.date >= startDate && s.date <= endDate) {
+          summary.totalSales++;
+          summary.totalAmount += s.amountCents;
+          summary[s.status].count++;
+          summary[s.status].amount += s.amountCents;
+          if (s.status === 'paid') {
+            paidAmount += s.amountCents;
+            paidCount++;
+            const cur = methodMap.get(s.method.type) ?? { ...s.method, total: 0, count: 0 };
+            cur.total += s.amountCents;
+            cur.count++;
+            methodMap.set(s.method.type, cur);
+          }
+        } else if (s.status === 'paid' && s.date >= prevStartStr && s.date <= prevEndStr) {
+          previousPaidTotal += s.amountCents;
+        }
+        const ym = s.date.slice(0, 7);
+        if (s.status === 'paid' && monthTotals.has(ym)) {
+          monthTotals.set(ym, (monthTotals.get(ym) ?? 0) + s.amountCents);
+        }
+      }
+
+      const months = monthKeys.map((k) => {
+        const mIdx = Number(k.slice(5, 7)) - 1;
+        return { month: k, label: `${PT_MONTHS[mIdx]}/${k.slice(2, 4)}`, total: monthTotals.get(k) ?? 0 };
+      });
+
+      return json({
+        ok: true,
+        linked: Boolean(sellerId),
+        seller_id: sellerId,
+        summary,
+        compare: { total: summary.paid.amount, previousTotal: previousPaidTotal },
+        methods: Array.from(methodMap.values()).sort((a, b) => b.total - a.total),
+        months,
+        local: {
+          open: openAmount / 100,
+          openCount,
+          paid: paidAmount / 100,
+          paidCount,
+          recurring: recurringCount,
+        },
+      });
+    }
+
     // ------------------------------------------- leitura ao vivo Pagando.net (sem gravar cópia)
     if (input?.action === 'list_movements') {
       const companyId = String(input?.company_id ?? '');

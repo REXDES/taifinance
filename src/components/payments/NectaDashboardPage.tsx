@@ -5,8 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { supabase } from '@/integrations/supabase/client';
-import { nectaCall, centsToBRL, brl } from '@/hooks/useNectaApi';
+import { nectaAction, centsToBRL, brl } from '@/hooks/useNectaApi';
 import { BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip as ReTooltip, CartesianGrid, PieChart, Pie, Cell, Legend } from 'recharts';
 import { Activity, TrendingUp, Receipt, CreditCard, RefreshCw, AlertTriangle, Loader2 } from 'lucide-react';
 
@@ -27,53 +26,31 @@ export function NectaDashboardPage({ companyId }: Props) {
   const [months, setMonths] = useState<any[]>([]);
   const [local, setLocal] = useState({ open: 0, openCount: 0, paid: 0, paidCount: 0, recurring: 0 });
 
-  const loadLocal = useCallback(async () => {
-    const { data } = await (supabase as any).from('necta_sales')
-      .select('amount, status, is_recurring, paid_at').eq('company_id', companyId);
-    const rows = data ?? [];
-    const openRows = rows.filter((r: any) => ['pending', 'issued', 'overdue'].includes(r.status));
-    const paidRows = rows.filter((r: any) => r.status === 'paid' && (r.paid_at ?? '') >= start);
-    setLocal({
-      open: openRows.reduce((s: number, r: any) => s + Number(r.amount || 0), 0),
-      openCount: openRows.length,
-      paid: paidRows.reduce((s: number, r: any) => s + Number(r.amount || 0), 0),
-      paidCount: paidRows.length,
-      recurring: rows.filter((r: any) => r.is_recurring).length,
-    });
-  }, [companyId, start]);
-
-  const loadApi = useCallback(async () => {
+  const loadDashboard = useCallback(async () => {
     setLoading(true);
     setApiError(null);
-    setSummary(null); setCompare(null); setMethods([]); setMonths([]);
-    let lastError: string | null = null;
-    const call = (path: string, query?: Record<string, unknown>) =>
-      // companyId garante que os números são só desta empresa (credencial dela).
-      nectaCall(path, 'GET', undefined, query, companyId).catch((e) => {
-        lastError = (e as Error).message;
-        return null;
+    try {
+      const res = await nectaAction<any>('dashboard_summary', {
+        company_id: companyId,
+        start_date: start,
+        end_date: end,
       });
-    const [s, c, m, mm] = await Promise.all([
-      call('/sales/summary', { startDate: start, endDate: end }),
-      call('/sales/count-and-compare', { startDate: start, endDate: end }),
-      call('/sales/count-payment-methods', { startDate: start, endDate: end }),
-      call('/sales/sale-per-month-and-progress'),
-    ]);
-    setSummary(s);
-    setCompare(c);
-    setMethods((m as any)?.methods ?? []);
-    setMonths((mm as any)?.months ?? []);
-    if (!s && !c && !m && !mm) {
-      setApiError(
-        /credencial de cobran/i.test(lastError ?? '')
-          ? 'Esta empresa ainda não tem credencial de cobrança cadastrada. Abaixo aparecem apenas as cobranças registradas aqui no sistema. Peça ao administrador para cadastrar a chave de API em Pagamentos → Credenciais de Cobrança.'
-          : `Não foi possível consultar a API de Pagamentos agora.${lastError ? ` (${lastError})` : ''}`,
-      );
+      setSummary(res?.summary ?? null);
+      setCompare(res?.compare ?? null);
+      setMethods(res?.methods ?? []);
+      setMonths(res?.months ?? []);
+      setLocal(res?.local ?? { open: 0, openCount: 0, paid: 0, paidCount: 0, recurring: 0 });
+      if (!res?.linked) {
+        setApiError('Esta empresa ainda não está vinculada a uma conta Pagando.net. Exibindo apenas os lançamentos registrados no Tai Finance.');
+      }
+    } catch (e) {
+      setSummary(null); setCompare(null); setMethods([]); setMonths([]);
+      setApiError(`Não foi possível consultar o painel Pagando.net agora. (${(e as Error).message})`);
     }
     setLoading(false);
   }, [start, end, companyId]);
 
-  useEffect(() => { loadLocal(); loadApi(); }, [loadLocal, loadApi]);
+  useEffect(() => { loadDashboard(); }, [loadDashboard]);
 
   const totalPeriod = compare ? centsToBRL(compare.total) : centsToBRL(summary?.totalAmount);
   const previousTotal = compare ? centsToBRL(compare.previousTotal) : 0;
@@ -103,7 +80,7 @@ export function NectaDashboardPage({ companyId }: Props) {
         <div className="flex items-end gap-2">
           <div><Label className="text-xs">De</Label><Input type="date" value={start} onChange={e => setStart(e.target.value)} className="w-[150px]" /></div>
           <div><Label className="text-xs">Até</Label><Input type="date" value={end} onChange={e => setEnd(e.target.value)} className="w-[150px]" /></div>
-          <Button variant="outline" size="sm" onClick={() => { loadApi(); loadLocal(); }} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={loadDashboard} disabled={loading}>
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           </Button>
         </div>

@@ -7,7 +7,8 @@ import { Card } from '@/components/ui/card';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { NectaAgenda, futureAgendaPeriod, nectaMoney } from '@/lib/nectaFinance';
+import { NectaAgenda, NectaFinanceSale, futureAgendaPeriod, nectaMoney } from '@/lib/nectaFinance';
+import { NectaBatchSalesDrawer } from './NectaBatchSalesDrawer';
 import { calendarAgendaDays, calendarAgendaPeriod, calendarReceivableCents } from '@/lib/financialCalendar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { usePayablesReceivables } from '@/hooks/usePayablesReceivables';
@@ -36,7 +37,7 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
       return !!data.necta_seller_id;
     },
   });
-  const agenda = useQuery<{ agenda: NectaAgenda | null; warnings: string[] }>({
+  const agenda = useQuery<{ agenda: NectaAgenda | null; sales: NectaFinanceSale[]; warnings: string[] }>({
     queryKey: ['necta-calendar-agenda', companyId, period?.from, period?.to],
     enabled: !!period && link.data === true && !!user && !authLoading,
     staleTime: 60_000,
@@ -51,6 +52,7 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
     },
   });
   const agendaDays = calendarAgendaDays(agenda.data?.agenda?.days ?? [], startDate, endDate);
+  const selectedProviderDay = agendaDays.find(day => day.date === selectedDay);
 
   const { payablesReceivables, loading } = usePayablesReceivables(companyId, {
     startDate,
@@ -216,12 +218,14 @@ export function PayablesReceivablesCalendarPage({ companyId, paymentsEnabled = f
         </div>
         {paymentsEnabled && <div className="flex items-center gap-2"><div className="w-4 h-4 rounded bg-primary/20" /><span className="text-sm text-muted-foreground">Pagando.net · agenda elegível</span></div>}
       </div>
-      <Dialog open={!!selectedDay} onOpenChange={open => { if (!open) setSelectedDay(null); }}>
+      <NectaBatchSalesDrawer companyId={companyId} entry={null} onClose={() => setSelectedDay(null)} agenda={selectedProviderDay ? { day: selectedProviderDay, sales: agenda.data?.sales ?? [], warnings: agenda.data?.warnings ?? [] } : null}>
+        {payablesReceivables.some(item => item.due_date === selectedDay) && <section className="border-t pt-4 space-y-3"><h3 className="font-semibold">Demais contas do dia</h3>{payablesReceivables.filter(item => item.due_date === selectedDay).map(item => <div key={item.id} className="flex gap-3 justify-between"><div className="min-w-0"><p className="break-words">{item.description}</p><p className="text-xs text-muted-foreground">{item.type === 'payable' ? 'A pagar' : 'A receber'} · {item.source === 'necta' ? 'Cobrança Pagando.net' : 'TAI Finance'}</p></div><span className={cn('shrink-0', item.type === 'payable' ? 'text-destructive' : 'text-success')}>{item.is_amount_pending ? 'A definir' : formatCurrency(Number(item.amount))}</span></div>)}</section>}
+      </NectaBatchSalesDrawer>
+      <Dialog open={!!selectedDay && !selectedProviderDay} onOpenChange={open => { if (!open) setSelectedDay(null); }}>
         <DialogContent className="overflow-y-auto max-h-[85vh]">
           <DialogHeader><DialogTitle>Agenda · {selectedDay ? format(parseLocalDate(selectedDay), 'dd/MM/yyyy') : ''}</DialogTitle></DialogHeader>
           <div className="divide-y">
             {payablesReceivables.filter(item => item.due_date === selectedDay).map(item => <div key={item.id} className="py-3 flex gap-3 justify-between"><div className="min-w-0"><p className="break-words">{item.description}</p><p className="text-xs text-muted-foreground">{item.type === 'payable' ? 'A pagar' : 'A receber'} · {item.source === 'necta' ? 'Cobrança Pagando.net' : 'TAI Finance'}</p></div><span className={cn('shrink-0', item.type === 'payable' ? 'text-destructive' : 'text-success')}>{item.is_amount_pending ? 'A definir' : formatCurrency(Number(item.amount))}</span></div>)}
-            {agendaDays.filter(item => item.date === selectedDay).map(item => <div key={item.date} className="py-3 space-y-1"><p className="font-medium text-primary">Pagando.net · {nectaMoney(item.gross_cents)}</p><p className="text-sm text-muted-foreground">Agenda elegível de recebíveis, sem desconto da simulação de antecipação. A consulta não identifica as vendas ou parcelas de origem.</p></div>)}
           </div>
         </DialogContent>
       </Dialog>

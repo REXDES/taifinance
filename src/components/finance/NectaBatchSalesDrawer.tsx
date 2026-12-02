@@ -6,6 +6,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, CreditCard, QrCode, FileText, Receipt } from 'lucide-react';
+import { ReactNode } from 'react';
+import { CalendarBatchAgenda, NectaCalendarAgendaContent } from './NectaCalendarAgendaContent';
 
 interface BatchSaleItem {
   id: string;
@@ -26,6 +28,8 @@ interface NectaBatchSalesDrawerProps {
   companyId: string;
   entry: StatementEntry | null;
   onClose: () => void;
+  agenda?: CalendarBatchAgenda | null;
+  children?: ReactNode;
 }
 
 const formatBRL = (v: number) =>
@@ -62,7 +66,7 @@ const methodBadge = (method: string, brand: string | null) => {
   );
 };
 
-export function NectaBatchSalesDrawer({ companyId, entry, onClose }: NectaBatchSalesDrawerProps) {
+export function NectaBatchSalesDrawer({ companyId, entry, onClose, agenda, children }: NectaBatchSalesDrawerProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sales, setSales] = useState<BatchSaleItem[]>([]);
@@ -70,7 +74,7 @@ export function NectaBatchSalesDrawer({ companyId, entry, onClose }: NectaBatchS
   const [windowRange, setWindowRange] = useState<{ from: string; to: string } | null>(null);
 
   useEffect(() => {
-    if (!entry) return;
+    if (!entry || agenda) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -106,15 +110,15 @@ export function NectaBatchSalesDrawer({ companyId, entry, onClose }: NectaBatchS
       });
 
     return () => { cancelled = true; };
-  }, [companyId, entry?.id, entry?.date]);
+  }, [companyId, entry?.id, entry?.date, agenda]);
 
   return (
-    <Sheet open={!!entry} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
+    <Sheet open={!!entry || !!agenda} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent side="right" className={`w-full overflow-y-auto ${agenda ? 'sm:max-w-4xl' : 'sm:max-w-2xl'}`}>
         <SheetHeader className="pb-4 border-b">
           <SheetTitle>Composição do Lote de Vendas</SheetTitle>
           <SheetDescription>
-            {entry && (
+            {agenda ? <span>{parseLocalDate(agenda.day.date).toLocaleDateString('pt-BR')} · Recebimento previsto · Pagando.net</span> : entry && (
               <span>
                 {parseLocalDate(entry.date).toLocaleDateString('pt-BR')} · Crédito no extrato:{' '}
                 <strong className="text-green-600">{formatBRL(entry.amount)}</strong>
@@ -124,6 +128,7 @@ export function NectaBatchSalesDrawer({ companyId, entry, onClose }: NectaBatchS
         </SheetHeader>
 
         <div className="py-4 space-y-4">
+          {agenda ? <><NectaCalendarAgendaContent key={`${companyId}:${agenda.day.date}`} agenda={agenda} />{children}</> : <>
           {windowRange && !loading && (
             <p className="text-xs text-muted-foreground">
               Vendas aprovadas no ciclo de{' '}
@@ -200,6 +205,7 @@ export function NectaBatchSalesDrawer({ companyId, entry, onClose }: NectaBatchS
               </div>
             </>
           )}
+          </>}
         </div>
       </SheetContent>
     </Sheet>

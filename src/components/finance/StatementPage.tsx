@@ -251,7 +251,7 @@ export function StatementPage({ companyId, paymentsOnly = false }: StatementPage
         </div>
         {account?.is_mirror && (
           <Button variant="outline" onClick={() => setAgendaOpen(true)}>
-            <CalendarDays className="w-4 h-4 mr-2" /> Recebíveis de cartão
+            <CalendarDays className="w-4 h-4 mr-2" /> Agenda de recebíveis
           </Button>
         )}
         {account?.is_mirror && (

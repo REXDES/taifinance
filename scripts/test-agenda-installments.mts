@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { agendaInstallmentsForDay } from '../src/lib/agendaInstallments.ts';
+import type { NectaFinanceSale } from '../src/lib/nectaFinance.ts';
+
+const sale: NectaFinanceSale = { id: 's1', external_id: '', buyer_name: 'Cliente', date: '2026-10-05', payment_method: 'credit_card', card_brand: 'Visa', installments: 4, gross_cents: 40001, net_cents: 38803, status: 'paid', known_settled_cents: null, remaining_cents: null, orders: [] };
+assert.equal(agendaInstallmentsForDay([sale], '2026-11-04')[0]?.number, 1, 'Primeira parcela: 1/4');
+assert.equal(agendaInstallmentsForDay([sale], '2026-12-04')[0]?.number, 2, 'Segunda parcela: 2/4');
+assert.equal(agendaInstallmentsForDay([{ ...sale, installments: 2 }], '2026-12-04')[0]?.number, 2, 'Última parcela: 2/2');
+assert.equal(agendaInstallmentsForDay([{ ...sale, installments: 3 }], '2027-01-04')[0]?.number, 3, 'Última parcela: 3/3; domingo adiado para segunda');
+assert.equal(agendaInstallmentsForDay([sale], '2026-12-03').length, 0, 'Não listar vendas de outros dias');
+assert.equal(agendaInstallmentsForDay([{ ...sale, status: 'cancelled' }], '2026-12-04').length, 0);
+assert.equal(agendaInstallmentsForDay([{ ...sale, remaining_cents: 0 }], '2026-12-04').length, 0);
+const dates = ['2026-11-04', '2026-12-04', '2027-01-04', '2027-02-02'];
+const rows = dates.flatMap(date => agendaInstallmentsForDay([sale], date));
+assert.equal(rows.reduce((sum, row) => sum + (row.net_cents ?? 0), 0), 38803, 'Divisão preserva todos os centavos');
+assert.ok(rows.every(row => row.source === 'estimated'), 'Cálculo não é confirmação');
+assert.equal(agendaInstallmentsForDay([{ ...sale, net_cents: null }], '2026-12-04')[0]?.net_cents, null);
+const providerSale = { ...sale, orders: [{ id: 'o1', sale_id: 's1', merchant_settlement_id: 'm1', date: '2026-12-07', installment_number: 2, gross_cents: 10000, fee_cents: 300, net_cents: 9700, status: 'pending' }] };
+assert.equal(agendaInstallmentsForDay([providerSale], '2026-12-04').length, 0, 'Data oficial substitui previsão');
+assert.equal(agendaInstallmentsForDay([providerSale], '2026-12-07')[0]?.source, 'provider');
+assert.equal(agendaInstallmentsForDay([providerSale], '2026-12-07')[0]?.net_cents, 9700);
+console.log('Agenda: filtro por dia, parcelas 1/4, 2/2, 3/3, centavos e prioridade oficial aprovados.');

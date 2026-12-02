@@ -650,7 +650,7 @@ export function NectaAdminRegistrationPage({ companyId }: Props) {
             <div className="col-span-2"><Label>ID do plano no gateway</Label><Input value={planForm.necta_plan_id ?? ''} onChange={e => setPlanForm(f => ({ ...f, necta_plan_id: e.target.value }))} /></div>
             {[['pix_fee', 'Taxa PIX (%)'], ['bank_slip_fee', 'Taxa boleto (R$)'], ['debit_fee', 'Taxa débito (%)'],
               ['credit_fee', 'Taxa crédito (%)'], ['credit_installment_fee', 'Taxa parcelado (%)'],
-              ['anticipation_fee', 'Taxa antecipação (%)'], ['royalty_percent', 'Royalty (%)']].map(([k, label]) => (
+              ['anticipation_fee', 'Taxa (%)'], ['royalty_percent', 'Royalty (%)']].map(([k, label]) => (
               <div key={k}><Label>{label}</Label>
                 <Input type="number" step="0.01" value={planForm[k] ?? ''} onChange={e => setPlanForm(f => ({ ...f, [k]: e.target.value }))} />
               </div>

@@ -47,7 +47,7 @@ export function NectaReceivablesDrawer({ companyId, open, onClose }: { companyId
   };
   return <Sheet open={open} onOpenChange={value => { if (!value) onClose(); }}>
     <SheetContent className="w-full sm:max-w-4xl overflow-y-auto">
-      <SheetHeader><SheetTitle>Recebíveis de cartão</SheetTitle><SheetDescription>Agenda antecipável da Pagando.net · {nectaDate(period.from)} a {nectaDate(period.to)}</SheetDescription></SheetHeader>
+      <SheetHeader><SheetTitle>Agenda de recebíveis</SheetTitle><SheetDescription>Agenda antecipável da Pagando.net · {nectaDate(period.from)} a {nectaDate(period.to)}</SheetDescription></SheetHeader>
       <div className="space-y-5 py-5">
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
           <div className="min-w-0 sm:min-w-40 sm:flex-1"><Label htmlFor="agenda-from">Data inicial</Label><Input id="agenda-from" type="date" value={draft.from} min={futureAgendaPeriod().from} onChange={e => setDraft({ ...draft, from: e.target.value })} /></div>
@@ -63,8 +63,8 @@ export function NectaReceivablesDrawer({ companyId, open, onClose }: { companyId
             {agenda && <>
               <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-y py-4">
                 <div><dt className="text-sm text-muted-foreground">Agenda elegível no período</dt><dd className="text-xl font-bold">{nectaMoney(agenda.gross_cents)}</dd></div>
-                <div><dt className="text-sm text-muted-foreground">Taxa simulada de antecipação</dt><dd className="text-xl font-bold text-warning">{nectaMoney(agenda.fee_cents)}</dd></div>
-                <div><dt className="text-sm text-muted-foreground">Líquido se antecipar</dt><dd className="text-xl font-bold text-primary">{nectaMoney(agenda.net_cents)}</dd></div>
+                <div><dt className="text-sm text-muted-foreground">Taxa</dt><dd className="text-xl font-bold text-warning">{nectaMoney(agenda.fee_cents)}</dd></div>
+                <div><dt className="text-sm text-muted-foreground">Líquido</dt><dd className="text-xl font-bold text-primary">{nectaMoney(agenda.net_cents)}</dd></div>
               </dl>
               <p className="text-sm text-muted-foreground">Consulta sem antecipação efetivada. As taxas são da simulação, não do repasse normal; valores elegíveis não representam toda a carteira nem dinheiro já disponível em conta.</p>
             </>}
@@ -72,13 +72,13 @@ export function NectaReceivablesDrawer({ companyId, open, onClose }: { companyId
               <TabsList><TabsTrigger value="months">Por mês</TabsTrigger><TabsTrigger value="sales">Por venda</TabsTrigger></TabsList>
               <TabsContent value="months" className="space-y-4">
                 {!agenda ? <p className="text-sm text-muted-foreground py-6">Agenda indisponível na Pagando.net.</p> : !agenda.months.length ? <p className="text-sm text-muted-foreground py-6">Nenhum recebível elegível no período.</p> : <>
-                  <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Mês</TableHead><TableHead className="text-right">Agenda elegível</TableHead><TableHead className="text-right">Taxa antecipação</TableHead><TableHead className="text-right">Líquido se antecipar</TableHead><TableHead><span className="sr-only">Detalhes</span></TableHead></TableRow></TableHeader>
+                  <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Mês</TableHead><TableHead className="text-right">Agenda elegível</TableHead><TableHead className="text-right">Taxa</TableHead><TableHead className="text-right">Líquido</TableHead><TableHead><span className="sr-only">Detalhes</span></TableHead></TableRow></TableHeader>
                     <TableBody>{agenda.months.map(month => <TableRow key={month.month}>
                       <TableCell className="whitespace-nowrap">{new Date(`${month.month}-01T00:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</TableCell>
                       <TableCell className="text-right whitespace-nowrap">{nectaMoney(month.gross_cents)}</TableCell><TableCell className="text-right whitespace-nowrap">{nectaMoney(month.fee_cents)}</TableCell><TableCell className="text-right whitespace-nowrap">{nectaMoney(month.net_cents)}</TableCell>
                       <TableCell><Button variant="ghost" size="icon" aria-label={`Detalhar ${month.month}`} title="Detalhar datas" onClick={() => setExpandedMonth(expandedMonth === month.month ? null : month.month)}>{expandedMonth === month.month ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</Button></TableCell>
                     </TableRow>)}</TableBody></Table></div>
-                  {expandedMonth && <section className="border-t pt-3 space-y-2"><h3 className="font-semibold">Datas de recebimento · {expandedMonth}</h3><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Pagamento previsto</TableHead><TableHead className="text-right">Agenda</TableHead><TableHead className="text-right">Débitos / contratos</TableHead><TableHead className="text-right">Líquido se antecipar</TableHead></TableRow></TableHeader>
+                  {expandedMonth && <section className="border-t pt-3 space-y-2"><h3 className="font-semibold">Datas de recebimento · {expandedMonth}</h3><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Pagamento previsto</TableHead><TableHead className="text-right">Agenda</TableHead><TableHead className="text-right">Débitos / contratos</TableHead><TableHead className="text-right">Líquido</TableHead></TableRow></TableHeader>
                     <TableBody>{agenda.days.filter(day => day.date.startsWith(expandedMonth)).map(day => <TableRow key={day.date}><TableCell className="whitespace-nowrap">{nectaDate(day.date)}</TableCell><TableCell className="text-right whitespace-nowrap">{nectaMoney(day.gross_cents)}</TableCell><TableCell className="text-right whitespace-nowrap">{nectaMoney(day.debit_cents)} / {nectaMoney(day.contract_cents)}</TableCell><TableCell className="text-right whitespace-nowrap">{nectaMoney(day.net_cents)}</TableCell></TableRow>)}</TableBody>
                   </Table></div></section>}
                 </>}

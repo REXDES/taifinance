@@ -4,7 +4,7 @@ import { z } from 'npm:zod@3';
 import { receivablesAgenda, settlementComposition } from './finance.ts';
 import {
   companyCredentials, marketplaceCreds, nectaBaseUrl, nectaRequest, nectaToken, provisionSellerCredentials,
-  saveCompanyCredentials, sellerCredentials,
+  resolveCompanySellerId, saveCompanyCredentials, sellerCredentials,
 } from '../_shared/nectaSeller.ts';
 import { syncCompanyLedger } from '../_shared/nectaLedger.ts';
 
@@ -336,29 +336,58 @@ Deno.serve(async (req) => {
       }
     };
 
-    const mapSeller = (it: any, companyId: string, own = false) => ({
-      company_id: companyId,
-      necta_establishment_id: String(it?.id),
-      legal_name: it?.name ?? null,
-      trade_name: it?.tradeName ?? it?.name ?? null,
-      document: String(it?.document ?? '').replace(/\D/g, '') || null,
-      email: it?.email ?? null,
-      phone: it?.phone ?? null,
-      person_type: it?.legalPerson === 'PHYSICAL' ? 'PF' : 'PJ',
-      necta_status: (typeof it?.status === 'string' ? it.status : it?.status?.name) ?? null,
-      address_street: it?.address?.street ?? null,
-      address_number: it?.address?.number ?? null,
-      address_district: it?.address?.neighborhood ?? null,
-      address_city: it?.address?.city ?? null,
-      address_state: it?.address?.state ?? null,
-      address_zip: it?.address?.postalCode ?? null,
-      imported_from_necta: true,
-      // Sellers do marketplace ficam visíveis só no modo administrativo.
-      // Vincular um seller a uma empresa define o perfil próprio dela (recebedor).
-      is_own_profile: own,
-      origin: own ? 'local' : 'marketplace',
-      raw: it,
-    });
+    const extractBankAccount = (it: any) => {
+      const list = Array.isArray(it?.bankAccounts) ? it.bankAccounts : (it?.bankAccount ? [it.bankAccount] : []);
+      const b = list.find((x: any) => x && (x.isDefault || x.active !== false)) ?? list[0] ?? null;
+      if (!b) return null;
+      const bankObj = typeof b.bank === 'object' && b.bank ? b.bank : null;
+      const code = String(b.bankCode ?? b.bank_code ?? bankObj?.code ?? bankObj?.ispb ?? '').trim() || null;
+      const name = String(b.bankName ?? b.bank_name ?? bankObj?.name ?? (typeof b.bank === 'string' ? b.bank : '')).trim() || null;
+      const agency = String(b.agency ?? b.agencyNumber ?? b.branch ?? '').trim() || null;
+      const accNum = String(b.account ?? b.accountNumber ?? '').trim();
+      const accDigit = String(b.accountDigit ?? b.digit ?? b.accountCheckDigit ?? '').trim();
+      const account = accNum ? (accDigit && !accNum.includes('-') ? `${accNum}-${accDigit}` : accNum) : null;
+      const accountType = String(b.accountType ?? b.type ?? 'CHECKING').toUpperCase();
+      const holderName = String(b.holderName ?? b.holder ?? b.ownerName ?? it?.name ?? '').trim() || null;
+      const holderDocument = String(b.holderDocument ?? b.document ?? b.ownerDocument ?? it?.document ?? '').replace(/\D/g, '') || null;
+      return { code, name, agency, account, accountType, holderName, holderDocument };
+    };
+
+    const mapSeller = (it: any, companyId: string, own = false) => {
+      const bank = extractBankAccount(it);
+      return {
+        company_id: companyId,
+        necta_establishment_id: String(it?.id),
+        legal_name: it?.name ?? null,
+        trade_name: it?.tradeName ?? it?.name ?? null,
+        document: String(it?.document ?? '').replace(/\D/g, '') || null,
+        email: it?.email ?? null,
+        phone: it?.phone ?? null,
+        person_type: it?.legalPerson === 'PHYSICAL' ? 'PF' : 'PJ',
+        necta_status: (typeof it?.status === 'string' ? it.status : it?.status?.name) ?? null,
+        address_street: it?.address?.street ?? null,
+        address_number: it?.address?.number ?? null,
+        address_district: it?.address?.neighborhood ?? null,
+        address_city: it?.address?.city ?? null,
+        address_state: it?.address?.state ?? null,
+        address_zip: it?.address?.postalCode ?? null,
+        ...(bank ? {
+          bank_code: bank.code,
+          bank_name: bank.name,
+          bank_agency: bank.agency,
+          bank_account: bank.account,
+          bank_account_type: bank.accountType,
+          bank_account_holder: bank.holderName,
+          bank_account_document: bank.holderDocument,
+        } : {}),
+        imported_from_necta: true,
+        // Sellers do marketplace ficam visíveis só no modo administrativo.
+        // Vincular um seller a uma empresa define o perfil próprio dela (recebedor).
+        is_own_profile: own,
+        origin: own ? 'local' : 'marketplace',
+        raw: it,
+      };
+    };
 
     const upsertSeller = async (it: any, companyId: string, own = false) => {
       const row = mapSeller(it, companyId, own);
@@ -410,10 +439,22 @@ Deno.serve(async (req) => {
       let imported = 0, updated = 0;
       const errors: string[] = [];
       for (const sel of selections) {
-        const seller = sel.seller?.id ? sel.seller : byId.get(String(sel.necta_establishment_id));
+        let seller = sel.seller?.id ? sel.seller : byId.get(String(sel.necta_establishment_id));
         if (!seller || !sel.company_id) continue;
         try {
+          // Busca detalhes completos do estabelecimento (inclui domicílio bancário)
+          try {
+            const full = await nectaRequest(`/establishments/${encodeURIComponent(String(sel.necta_establishment_id))}`, 'GET', undefined, undefined, marketplaceCreds());
+            if (full && typeof full === 'object') seller = { ...seller, ...(full.data ?? full) };
+          } catch { /* mantém snapshot */ }
           const r = await upsertSeller(seller, sel.company_id, true);
+          await admin.from('companies').update({ necta_seller_id: String(sel.necta_establishment_id) }).eq('id', sel.company_id);
+          // Provisiona token de cobrança do seller automaticamente (best-effort)
+          try {
+            const { data: ownRow } = await admin.from('necta_establishments')
+              .select('id').eq('company_id', sel.company_id).eq('necta_establishment_id', String(sel.necta_establishment_id)).maybeSingle();
+            if (ownRow?.id) await sellerCredentials(admin, ownRow.id);
+          } catch { /* será provisionado sob demanda na primeira cobrança */ }
           r === 'imported' ? imported++ : updated++;
         } catch (e) { errors.push((e as Error).message); }
       }
@@ -446,6 +487,122 @@ Deno.serve(async (req) => {
       if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
       const result = await syncCompanyLedger(admin, companyId, input?.use_ai !== false);
       return json({ ok: true, ...result });
+    }
+
+    // ------------------------------------------- Maquininhas (POS) ao vivo
+    if (input?.action === 'list_pos') {
+      const companyId = String(input?.company_id ?? '');
+      if (!companyId) return json({ error: 'company_id é obrigatório' }, 400);
+      const { data: hasAccess } = await supabase.rpc('has_company_access', { _user_id: userId, _company_id: companyId });
+      if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+      const sellerId = await resolveCompanySellerId(admin, companyId);
+      if (!sellerId) return json({ ok: true, seller_id: null, items: [] });
+      const res = await nectaRequest('/pos', 'GET', undefined, { sellerId, page: 1, limit: 100 }, marketplaceCreds());
+      const rawList: any[] = Array.isArray(res) ? res : (res?.data ?? res?.items ?? res?.pos ?? []);
+      const items = rawList.map((p: any) => ({
+        id: String(p?.id ?? p?.serialKey ?? p?.serialNumber ?? crypto.randomUUID()),
+        necta_pos_id: p?.id ? String(p.id) : null,
+        model: p?.modelName ?? p?.posModel?.name ?? p?.model?.name ?? (typeof p?.model === 'string' ? p.model : null) ?? p?.name ?? 'Terminal POS',
+        serial_number: p?.serialKey ?? p?.serialNumber ?? p?.serial_number ?? p?.serial ?? null,
+        status: (typeof p?.status === 'string' ? p.status : p?.status?.name) ?? 'active',
+        bound_at: p?.boundAt ?? p?.createdAt ?? p?.created_at ?? null,
+        establishment_id: sellerId,
+        raw: p,
+      }));
+      return json({ ok: true, seller_id: sellerId, items });
+    }
+
+    // ------------------------------------------- Planos de Taxas ao vivo
+    if (input?.action === 'list_fee_plans') {
+      const companyId = String(input?.company_id ?? '');
+      if (!companyId) return json({ error: 'company_id é obrigatório' }, 400);
+      const { data: hasAccess } = await supabase.rpc('has_company_access', { _user_id: userId, _company_id: companyId });
+      if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+      const sellerId = await resolveCompanySellerId(admin, companyId);
+      if (!sellerId) return json({ ok: true, seller_id: null, plans: [] });
+      const [estRes, plansRes] = await Promise.all([
+        nectaRequest(`/establishments/${encodeURIComponent(sellerId)}`, 'GET', undefined, undefined, marketplaceCreds()).catch(() => null),
+        nectaRequest('/fee-plans', 'GET', undefined, { page: 1, limit: 100 }, marketplaceCreds()).catch(() => null),
+      ]);
+      const est = estRes?.data ?? estRes ?? {};
+      const rawPlans: any[] = Array.isArray(plansRes) ? plansRes : (plansRes?.data ?? plansRes?.items ?? plansRes?.feePlans ?? []);
+      const sellerPlanId = est?.feePlanId ?? est?.feePlan?.id ?? est?.fee_plan_id ?? null;
+      const matched = sellerPlanId
+        ? rawPlans.filter((p: any) => String(p?.id) === String(sellerPlanId))
+        : rawPlans;
+      const chosen = matched.length ? matched : rawPlans;
+      const num = (v: any) => (v === null || v === undefined || v === '' ? null : Number(v));
+      const plans = chosen.map((p: any) => {
+        const rates = Array.isArray(p?.rates) ? p.rates : (Array.isArray(p?.fees) ? p.fees : []);
+        const findRate = (re: RegExp) => {
+          const found = rates.find((r: any) => re.test(String(r?.paymentMethod ?? r?.method ?? r?.type ?? r?.name ?? '').toLowerCase()));
+          return num(found?.rate ?? found?.percentage ?? found?.mdr ?? found?.fee);
+        };
+        return {
+          id: String(p?.id ?? crypto.randomUUID()),
+          name: p?.name ?? p?.title ?? 'Plano Pagando.net',
+          description: p?.description ?? null,
+          is_live: true,
+          pix_fee: num(p?.pixFee ?? p?.pix_fee ?? p?.pix?.rate ?? p?.pix) ?? findRate(/pix/),
+          bank_slip_fee: num(p?.bankSlipFee ?? p?.boletoFee ?? p?.bank_slip_fee ?? p?.boleto?.rate) ?? findRate(/boleto|slip/),
+          debit_fee: num(p?.debitFee ?? p?.debit_fee ?? p?.debit?.rate) ?? findRate(/debit|d[eé]bito/),
+          credit_fee: num(p?.creditFee ?? p?.credit_fee ?? p?.credit?.rate ?? p?.credit1x) ?? findRate(/credit.*1|cr[eé]dito.*[àa] vista|^credit$/),
+          credit_installment_fee: num(p?.creditInstallmentFee ?? p?.credit_installment_fee ?? p?.installmentFee) ?? findRate(/installment|parcelad/),
+          anticipation_fee: num(p?.anticipationFee ?? p?.anticipation_fee ?? p?.anticipation?.rate) ?? findRate(/antecip|anticipat/),
+        };
+      });
+      return json({ ok: true, seller_id: sellerId, plans });
+    }
+
+    // ------------------------------------------- Perfil Bancário (Domicílio + Saldo ao vivo)
+    if (input?.action === 'banking_profile') {
+      const companyId = String(input?.company_id ?? '');
+      if (!companyId) return json({ error: 'company_id é obrigatório' }, 400);
+      const { data: hasAccess } = await supabase.rpc('has_company_access', { _user_id: userId, _company_id: companyId });
+      if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+      const sellerId = await resolveCompanySellerId(admin, companyId);
+      if (!sellerId) return json({ ok: true, seller_id: null, balance: null, bank_account: null });
+      const [estRes, balRes] = await Promise.all([
+        nectaRequest(`/establishments/${encodeURIComponent(sellerId)}`, 'GET', undefined, undefined, marketplaceCreds()).catch(() => null),
+        nectaRequest(`/banking/establishments/${encodeURIComponent(sellerId)}/balance`, 'GET', undefined, undefined, marketplaceCreds()).catch(() => null),
+      ]);
+      const est = estRes?.data ?? estRes ?? null;
+      const bank = est ? extractBankAccount(est) : null;
+      if (bank) {
+        // Mantém necta_establishments sincronizado em segundo plano
+        await admin.from('necta_establishments').update({
+          bank_code: bank.code,
+          bank_name: bank.name,
+          bank_agency: bank.agency,
+          bank_account: bank.account,
+          bank_account_type: bank.accountType,
+          bank_account_holder: bank.holderName,
+          bank_account_document: bank.holderDocument,
+        }).eq('company_id', companyId).eq('necta_establishment_id', sellerId);
+      }
+      const b = balRes?.data ?? balRes;
+      let balance: { available: number; blocked: number } | null = null;
+      if (b && typeof b === 'object') {
+        const availRaw = b.available_balance ?? b.availableBalance ?? b.available ?? b.total_balance ?? b.balance;
+        const blockedRaw = b.blocked_balance ?? b.blockedBalance ?? b.blocked ?? 0;
+        if (Number.isFinite(Number(availRaw))) {
+          balance = { available: Number(availRaw) / 100, blocked: (Number(blockedRaw) || 0) / 100 };
+        }
+      }
+      return json({
+        ok: true,
+        seller_id: sellerId,
+        balance,
+        bank_account: bank ? {
+          bank_code: bank.code,
+          bank_name: bank.name,
+          bank_agency: bank.agency,
+          bank_account: bank.account,
+          bank_account_type: bank.accountType,
+          bank_account_holder: bank.holderName,
+          bank_account_document: bank.holderDocument,
+        } : null,
+      });
     }
 
     // ------------------------------------------- leitura ao vivo Pagando.net (sem gravar cópia)

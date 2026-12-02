@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { nectaCall } from '@/hooks/useNectaApi';
+import { nectaAction, nectaCall } from '@/hooks/useNectaApi';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,18 +22,24 @@ const pct = (v: number | null | undefined) => (v == null ? '—' : `${Number(v).
 export function NectaFeesPage({ companyId }: Props) {
   const [plans, setPlans] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      const { data } = await (supabase as any).from('necta_fee_plans').select('*')
-        .or(`company_id.eq.${companyId},and(company_id.is.null,is_default.eq.true)`)
-        .order('is_default', { ascending: true });
-      // Plano específico da empresa tem prioridade sobre o padrão.
-      const own = (data ?? []).filter((p: any) => p.company_id === companyId);
-      setPlans(own.length ? own : (data ?? []));
-      setLoading(false);
-    })();
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const live = await nectaAction<any>('list_fee_plans', { company_id: companyId });
+      if (live?.plans?.length) {
+        setPlans(live.plans);
+        setLoading(false);
+        return;
+      }
+    } catch { /* fallback para tabela local */ }
+    const { data } = await (supabase as any).from('necta_fee_plans').select('*')
+      .or(`company_id.eq.${companyId},and(company_id.is.null,is_default.eq.true)`)
+      .order('is_default', { ascending: true });
+    const own = (data ?? []).filter((p: any) => p.company_id === companyId);
+    setPlans(own.length ? own : (data ?? []));
+    setLoading(false);
   }, [companyId]);
+  useEffect(() => { load(); }, [load]);
 
   const rows: Array<[string, keyof any, 'pct']> = [
     ['PIX', 'pix_fee', 'pct'], ['Boleto', 'bank_slip_fee', 'pct'], ['Cartão de débito', 'debit_fee', 'pct'],
@@ -43,16 +49,22 @@ export function NectaFeesPage({ companyId }: Props) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Minhas Taxas</h1>
-        <p className="text-sm text-muted-foreground">Taxas cobradas pelo <PaymentsBrandName /> em cada forma de recebimento</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Minhas Taxas</h1>
+          <p className="text-sm text-muted-foreground">Taxas cobradas pelo <PaymentsBrandName /> em cada forma de recebimento</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={load}><RefreshCw className="h-4 w-4 mr-2" />Atualizar</Button>
       </div>
       {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : plans.length === 0 ? (
         <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>Nenhum plano de taxas definido para sua empresa ainda. Fale com o administrador.</AlertDescription></Alert>
       ) : plans.map(p => (
         <Card key={p.id}>
           <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">{p.name}{p.company_id == null && <Badge variant="outline">Padrão</Badge>}</CardTitle>
+            <CardTitle className="text-base flex items-center gap-2">
+              {p.name}
+              {p.is_live ? <Badge variant="secondary">Ao vivo</Badge> : (p.company_id == null && <Badge variant="outline">Padrão</Badge>)}
+            </CardTitle>
             {p.description && <CardDescription>{p.description}</CardDescription>}
           </CardHeader>
           <CardContent>
@@ -78,13 +90,15 @@ export function NectaPosPage({ companyId }: Props) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [{ data: pos }, { data: sales }] = await Promise.all([
+    const [liveRes, { data: localPos }, { data: sales }] = await Promise.all([
+      nectaAction<any>('list_pos', { company_id: companyId }).catch(() => null),
       (supabase as any).from('necta_pos').select('*').eq('company_id', companyId).order('created_at'),
       (supabase as any).from('necta_sales').select('amount, status, created_at, paid_at, raw')
         .eq('company_id', companyId).in('method', ['credit_card', 'debit_card', 'card', 'pos'])
         .order('created_at', { ascending: false }).limit(500),
     ]);
-    const list = (pos ?? []).map((p: any) => {
+    const pos = liveRes?.items?.length ? liveRes.items : (localPos ?? []);
+    const list = pos.map((p: any) => {
       const keys = [p.necta_pos_id, p.serial_number].filter(Boolean).map(String);
       const mine = (sales ?? []).filter((s: any) => keys.length && keys.some(k => JSON.stringify(s.raw ?? {}).includes(k)));
       const paid = mine.filter((s: any) => s.status === 'paid');
@@ -156,13 +170,15 @@ export function NectaTransferPage({ companyId }: Props) {
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [{ data: prof }, { data: acc }] = await Promise.all([
+      const [live, { data: prof }, { data: acc }] = await Promise.all([
+        nectaAction<any>('banking_profile', { company_id: companyId }).catch(() => null),
         (supabase as any).from('necta_establishments').select('*').eq('company_id', companyId).eq('is_own_profile', true).maybeSingle(),
         (supabase as any).from('accounts').select('current_balance, source, is_mirror').eq('company_id', companyId),
       ]);
-      setProfile(prof);
+      const mergedProfile = live?.bank_account ? { ...(prof ?? {}), ...live.bank_account } : prof;
+      setProfile(mergedProfile);
       const mirror = (acc ?? []).find((a: any) => a.source === 'necta' || a.is_mirror);
-      setBalance(mirror ? Number(mirror.current_balance) : null);
+      setBalance(live?.balance?.available ?? (mirror ? Number(mirror.current_balance) : null));
       setLoading(false);
     })();
   }, [companyId]);

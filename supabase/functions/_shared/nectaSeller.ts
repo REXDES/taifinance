@@ -138,6 +138,11 @@ export async function provisionSellerCredentials(
   await admin.from('necta_establishments')
     .update({ has_charge_credentials: true, charge_credentials_at: new Date().toISOString() })
     .eq('id', establishment.id);
+  if (establishment.company_id) {
+    await admin.from('companies')
+      .update({ necta_credentials_at: new Date().toISOString() })
+      .eq('id', establishment.company_id);
+  }
 
   return { clientSecret, secretKey };
 }
@@ -177,6 +182,17 @@ export async function companyCredentials(
     .select('client_secret, secret_key').eq('company_id', companyId).maybeSingle();
   if (data?.client_secret && data?.secret_key) {
     return { clientSecret: data.client_secret, secretKey: data.secret_key };
+  }
+  // Fallback automático: se a empresa já tem estabelecimento próprio vinculado na Pagando.net,
+  // usa/provisiona o token do seller via POST /api-tokens automaticamente.
+  const { data: ownEst } = await admin.from('necta_establishments')
+    .select('id, necta_establishment_id')
+    .eq('company_id', companyId)
+    .eq('is_own_profile', true)
+    .not('necta_establishment_id', 'is', null)
+    .maybeSingle();
+  if (ownEst?.id) {
+    return await sellerCredentials(admin, ownEst.id);
   }
   return null;
 }
@@ -218,6 +234,16 @@ export async function resolveCompanySellerId(admin: any, companyId?: string | nu
   if (!companyId) return null;
   const { data: c } = await admin.from('companies').select('necta_seller_id, cnpj').eq('id', companyId).maybeSingle();
   if (c?.necta_seller_id) return c.necta_seller_id;
+  const { data: own } = await admin.from('necta_establishments')
+    .select('necta_establishment_id')
+    .eq('company_id', companyId)
+    .eq('is_own_profile', true)
+    .not('necta_establishment_id', 'is', null)
+    .maybeSingle();
+  if (own?.necta_establishment_id) {
+    await admin.from('companies').update({ necta_seller_id: own.necta_establishment_id }).eq('id', companyId);
+    return own.necta_establishment_id;
+  }
   const doc = String(c?.cnpj ?? '').replace(/\D/g, '');
   if (!doc) return null;
   const { data: ests } = await admin.from('necta_establishments')

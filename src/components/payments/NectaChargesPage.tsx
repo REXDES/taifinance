@@ -135,7 +135,7 @@ export function NectaChargesPage({ companyId, dialogOnly = false, externalOpen, 
       ? { id: ownProfile.id, name: ownProfile.trade_name || ownProfile.legal_name || '', document: ownProfile.document ?? '' }
       : null);
     setForm(f => ({ ...f, establishment_id: ownProfile?.id ?? '' }));
-    setCredentialsReady(!!company?.necta_credentials_at);
+    setCredentialsReady(!!company?.necta_credentials_at || !!ownProfile?.necta_establishment_id);
     setRows(data ?? []);
     setAccounts(accs ?? []);
     setCompanyName(company?.name ?? '');

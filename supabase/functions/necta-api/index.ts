@@ -497,7 +497,10 @@ Deno.serve(async (req) => {
       if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
       const sellerId = await resolveCompanySellerId(admin, companyId);
       if (!sellerId) return json({ ok: true, seller_id: null, items: [] });
-      const res = await nectaRequest('/pos', 'GET', undefined, { sellerId, page: 1, limit: 100 }, marketplaceCreds());
+      const [res, salesRes] = await Promise.all([
+        nectaRequest('/pos', 'GET', undefined, { sellerId, page: 1, limit: 100 }, marketplaceCreds()),
+        nectaRequest('/sales', 'GET', undefined, { sellerId, page: 1, limit: 100 }, marketplaceCreds()).catch(() => null),
+      ]);
       const rawList: any[] = Array.isArray(res) ? res : (res?.data ?? res?.items ?? res?.pos ?? []);
       const items = rawList.map((p: any) => ({
         id: String(p?.id ?? p?.serialKey ?? p?.serialNumber ?? crypto.randomUUID()),
@@ -509,7 +512,18 @@ Deno.serve(async (req) => {
         establishment_id: sellerId,
         raw: p,
       }));
-      return json({ ok: true, seller_id: sellerId, items });
+      const rawSales: any[] = Array.isArray(salesRes?.data?.data) ? salesRes.data.data : (Array.isArray(salesRes?.data) ? salesRes.data : []);
+      const physicalPaid = rawSales.filter((s: any) => {
+        const ch = String(s?.saleChannel ?? '').toLowerCase();
+        const st = String(typeof s?.status === 'string' ? s.status : s?.status?.name ?? '').toLowerCase();
+        return ch === 'physical' && /(paid|approved|settled|captured)/.test(st);
+      });
+      const physical_summary = {
+        salesCount: physicalPaid.length,
+        volume: physicalPaid.reduce((acc: number, s: any) => acc + (Number(s?.totalAmount ?? 0) / 100), 0),
+        lastSale: physicalPaid[0]?.saleDate ?? null,
+      };
+      return json({ ok: true, seller_id: sellerId, items, physical_summary });
     }
 
     // ------------------------------------------- Planos de Taxas ao vivo
@@ -530,25 +544,35 @@ Deno.serve(async (req) => {
       const matched = sellerPlanId
         ? rawPlans.filter((p: any) => String(p?.id) === String(sellerPlanId))
         : rawPlans;
-      const chosen = matched.length ? matched : rawPlans;
+      const chosen = (matched.length ? matched : rawPlans).slice(0, 6);
+      // Busca detalhamento (/fee-plans/{id}) onde fica configJson com as taxas reais
+      const detailed = await Promise.all(
+        chosen.map(async (p: any) => {
+          if (!p?.id) return p;
+          const det = await nectaRequest(`/fee-plans/${encodeURIComponent(String(p.id))}`, 'GET', undefined, undefined, marketplaceCreds()).catch(() => null);
+          return det?.data ? { ...p, ...det.data } : p;
+        }),
+      );
       const num = (v: any) => (v === null || v === undefined || v === '' ? null : Number(v));
-      const plans = chosen.map((p: any) => {
-        const rates = Array.isArray(p?.rates) ? p.rates : (Array.isArray(p?.fees) ? p.fees : []);
-        const findRate = (re: RegExp) => {
-          const found = rates.find((r: any) => re.test(String(r?.paymentMethod ?? r?.method ?? r?.type ?? r?.name ?? '').toLowerCase()));
-          return num(found?.rate ?? found?.percentage ?? found?.mdr ?? found?.fee);
-        };
+      const plans = detailed.map((p: any) => {
+        const cj = p?.configJson ?? {};
+        const groups: any[] = Array.isArray(cj?.groups) ? cj.groups : [];
+        const primaryGroup = groups.find((g: any) => Array.isArray(g?.brands) && g.brands.some((b: string) => /visa|master/i.test(b))) ?? groups[0];
+        const modes: any[] = Array.isArray(primaryGroup?.modes) ? primaryGroup.modes : [];
+        const debitMode = modes.find((m: any) => String(m?.productType ?? '').toUpperCase() === 'DEBIT');
+        const credit1x = modes.find((m: any) => String(m?.productType ?? '').toUpperCase() === 'CREDIT' && Number(m?.installmentStart) === 1);
+        const creditInst = modes.find((m: any) => String(m?.productType ?? '').toUpperCase() === 'CREDIT' && Number(m?.installmentStart) >= 2);
         return {
           id: String(p?.id ?? crypto.randomUUID()),
           name: p?.name ?? p?.title ?? 'Plano Pagando.net',
           description: p?.description ?? null,
           is_live: true,
-          pix_fee: num(p?.pixFee ?? p?.pix_fee ?? p?.pix?.rate ?? p?.pix) ?? findRate(/pix/),
-          bank_slip_fee: num(p?.bankSlipFee ?? p?.boletoFee ?? p?.bank_slip_fee ?? p?.boleto?.rate) ?? findRate(/boleto|slip/),
-          debit_fee: num(p?.debitFee ?? p?.debit_fee ?? p?.debit?.rate) ?? findRate(/debit|d[eé]bito/),
-          credit_fee: num(p?.creditFee ?? p?.credit_fee ?? p?.credit?.rate ?? p?.credit1x) ?? findRate(/credit.*1|cr[eé]dito.*[àa] vista|^credit$/),
-          credit_installment_fee: num(p?.creditInstallmentFee ?? p?.credit_installment_fee ?? p?.installmentFee) ?? findRate(/installment|parcelad/),
-          anticipation_fee: num(p?.anticipationFee ?? p?.anticipation_fee ?? p?.anticipation?.rate) ?? findRate(/antecip|anticipat/),
+          pix_fee: num(cj?.pix?.rate ?? cj?.pix?.mdr ?? p?.pixFee ?? p?.pix_fee),
+          bank_slip_fee: num(cj?.bankSlip?.rate ?? cj?.bankSlip?.mdr ?? p?.bankSlipFee ?? p?.bank_slip_fee),
+          debit_fee: num(debitMode?.present?.mdr ?? debitMode?.nonPresent?.mdr ?? p?.debitFee ?? p?.debit_fee),
+          credit_fee: num(credit1x?.present?.mdr ?? credit1x?.nonPresent?.mdr ?? p?.creditFee ?? p?.credit_fee),
+          credit_installment_fee: num(creditInst?.present?.mdr ?? creditInst?.nonPresent?.mdr ?? p?.creditInstallmentFee ?? p?.credit_installment_fee),
+          anticipation_fee: num(cj?.anticipation?.rate ?? cj?.anticipation?.mdr ?? p?.anticipationFee ?? p?.anticipation_fee),
         };
       });
       return json({ ok: true, seller_id: sellerId, plans });

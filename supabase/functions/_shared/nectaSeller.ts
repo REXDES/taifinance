@@ -192,7 +192,11 @@ export async function companyCredentials(
     .not('necta_establishment_id', 'is', null)
     .maybeSingle();
   if (ownEst?.id) {
-    return await sellerCredentials(admin, ownEst.id);
+    try {
+      return await sellerCredentials(admin, ownEst.id);
+    } catch {
+      return null;
+    }
   }
   return null;
 }

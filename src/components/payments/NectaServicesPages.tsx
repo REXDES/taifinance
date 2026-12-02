@@ -86,6 +86,7 @@ export function NectaFeesPage({ companyId }: Props) {
 /* ---------------- Maquininhas ---------------- */
 export function NectaPosPage({ companyId }: Props) {
   const [items, setItems] = useState<any[]>([]);
+  const [physicalSummary, setPhysicalSummary] = useState<{ salesCount: number; volume: number; lastSale: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -98,6 +99,7 @@ export function NectaPosPage({ companyId }: Props) {
         .order('created_at', { ascending: false }).limit(500),
     ]);
     const pos = liveRes?.items?.length ? liveRes.items : (localPos ?? []);
+    setPhysicalSummary(liveRes?.physical_summary ?? null);
     const list = pos.map((p: any) => {
       const keys = [p.necta_pos_id, p.serial_number].filter(Boolean).map(String);
       const mine = (sales ?? []).filter((s: any) => keys.length && keys.some(k => JSON.stringify(s.raw ?? {}).includes(k)));
@@ -128,6 +130,16 @@ export function NectaPosPage({ companyId }: Props) {
         </div>
         <Button variant="outline" size="sm" onClick={load}><RefreshCw className="h-4 w-4 mr-2" />Atualizar</Button>
       </div>
+      {physicalSummary && physicalSummary.salesCount > 0 && (
+        <Alert>
+          <AlertDescription className="text-sm">
+            <strong>Vendas presenciais (maquininhas):</strong> {physicalSummary.salesCount} venda(s) paga(s) totalizando{' '}
+            <strong>{brl(physicalSummary.volume)}</strong>
+            {physicalSummary.lastSale ? ` · Última em ${new Date(physicalSummary.lastSale).toLocaleString('pt-BR')}` : ''}.
+            {' '}A Pagando.net não separa as vendas por número de série individual da maquininha.
+          </AlertDescription>
+        </Alert>
+      )}
       <Card>
         <CardContent className="pt-6">
           {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : (

@@ -554,6 +554,7 @@ Deno.serve(async (req) => {
         }),
       );
       const num = (v: any) => (v === null || v === undefined || v === '' ? null : Number(v));
+      const BRAND_ORDER = ['VISA', 'MASTERCARD', 'ELO', 'AMEX', 'CABAL', 'HIPERCARD'];
       const plans = detailed.map((p: any) => {
         const cj = p?.configJson ?? {};
         const groups: any[] = Array.isArray(cj?.groups) ? cj.groups : [];
@@ -562,17 +563,82 @@ Deno.serve(async (req) => {
         const debitMode = modes.find((m: any) => String(m?.productType ?? '').toUpperCase() === 'DEBIT');
         const credit1x = modes.find((m: any) => String(m?.productType ?? '').toUpperCase() === 'CREDIT' && Number(m?.installmentStart) === 1);
         const creditInst = modes.find((m: any) => String(m?.productType ?? '').toUpperCase() === 'CREDIT' && Number(m?.installmentStart) >= 2);
+
+        // Monta grade completa por bandeira × parcela (Presencial e Não Presencial)
+        const brandSet = new Set<string>();
+        const debitByBrand: Record<string, { present: number | null; nonPresent: number | null }> = {};
+        const presentMap = new Map<number, Record<string, number | null>>();
+        const nonPresentMap = new Map<number, Record<string, number | null>>();
+
+        for (const g of groups) {
+          const gBrands: string[] = Array.isArray(g?.brands) ? g.brands.map((b: any) => String(b).toUpperCase()) : [];
+          const gModes: any[] = Array.isArray(g?.modes) ? g.modes : [];
+          for (const b of gBrands) brandSet.add(b);
+          for (const m of gModes) {
+            const pt = String(m?.productType ?? '').toUpperCase();
+            const pRate = num(m?.present?.mdr);
+            const npRate = num(m?.nonPresent?.mdr);
+            if (pt === 'DEBIT') {
+              for (const b of gBrands) debitByBrand[b] = { present: pRate, nonPresent: npRate };
+            } else if (pt === 'CREDIT') {
+              const start = Math.max(1, Number(m?.installmentStart ?? 1));
+              const end = Math.min(24, Math.max(start, Number(m?.installmentEnd ?? start)));
+              for (let inst = start; inst <= end; inst++) {
+                if (!presentMap.has(inst)) presentMap.set(inst, {});
+                if (!nonPresentMap.has(inst)) nonPresentMap.set(inst, {});
+                const pRow = presentMap.get(inst)!;
+                const npRow = nonPresentMap.get(inst)!;
+                for (const b of gBrands) {
+                  if (pRate !== null) pRow[b] = pRate;
+                  if (npRate !== null) npRow[b] = npRate;
+                }
+              }
+            }
+          }
+        }
+
+        const brands = Array.from(brandSet).sort((a, b) => {
+          const ia = BRAND_ORDER.indexOf(a);
+          const ib = BRAND_ORDER.indexOf(b);
+          if (ia !== -1 && ib !== -1) return ia - ib;
+          if (ia !== -1) return -1;
+          if (ib !== -1) return 1;
+          return a.localeCompare(b);
+        });
+        const toRows = (map: Map<number, Record<string, number | null>>) =>
+          Array.from(map.entries())
+            .sort((a, b) => a[0] - b[0])
+            .filter(([, rates]) => Object.values(rates).some((v) => v !== null))
+            .map(([installment, rates]) => ({ installment, rates }));
+
+        const anticipationLabel = p?.anticipationCompulsory
+          ? 'Compulsória'
+          : p?.anticipationEventual
+            ? 'Eventual'
+            : 'Sem antecipação';
+
+        const anyDebitRate = Object.values(debitByBrand).find((d) => d.present !== null || d.nonPresent !== null);
         return {
           id: String(p?.id ?? crypto.randomUUID()),
           name: p?.name ?? p?.title ?? 'Plano Pagando.net',
+          table_code: p?.tableCode ?? null,
+          external_id: p?.externalId ? String(p.externalId) : null,
           description: p?.description ?? null,
+          gateway_name: p?.gateway?.name ?? null,
+          marketplace_name: p?.marketplace?.name ?? null,
+          settlement_days: num(p?.settlementDays),
+          anticipation_label: anticipationLabel,
           is_live: true,
-          pix_fee: num(cj?.pix?.rate ?? cj?.pix?.mdr ?? p?.pixFee ?? p?.pix_fee),
+          pix_fee: num(cj?.pix?.cardPixMdr ?? cj?.pix?.nonCardPixMdr ?? cj?.pix?.rate ?? cj?.pix?.mdr ?? p?.pixFee ?? p?.pix_fee),
           bank_slip_fee: num(cj?.bankSlip?.rate ?? cj?.bankSlip?.mdr ?? p?.bankSlipFee ?? p?.bank_slip_fee),
-          debit_fee: num(debitMode?.present?.mdr ?? debitMode?.nonPresent?.mdr ?? p?.debitFee ?? p?.debit_fee),
+          debit_fee: num(debitMode?.present?.mdr ?? debitMode?.nonPresent?.mdr ?? anyDebitRate?.present ?? anyDebitRate?.nonPresent ?? p?.debitFee ?? p?.debit_fee),
           credit_fee: num(credit1x?.present?.mdr ?? credit1x?.nonPresent?.mdr ?? p?.creditFee ?? p?.credit_fee),
           credit_installment_fee: num(creditInst?.present?.mdr ?? creditInst?.nonPresent?.mdr ?? p?.creditInstallmentFee ?? p?.credit_installment_fee),
           anticipation_fee: num(cj?.anticipation?.rate ?? cj?.anticipation?.mdr ?? p?.anticipationFee ?? p?.anticipation_fee),
+          brands,
+          debit_by_brand: debitByBrand,
+          credit_present: toRows(presentMap),
+          credit_non_present: toRows(nonPresentMap),
         };
       });
       return json({ ok: true, seller_id: sellerId, plans });

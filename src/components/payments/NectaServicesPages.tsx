@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from 'sonner';
 import { Loader2, RefreshCw, AlertTriangle, Send } from 'lucide-react';
 import { PaymentsBrandName } from '@/contexts/ModuleBrandingContext';
+import { NectaFeePlanCard } from '@/components/payments/NectaFeePlanCard';
 
 interface Props { companyId: string }
 
@@ -41,12 +42,6 @@ export function NectaFeesPage({ companyId }: Props) {
   }, [companyId]);
   useEffect(() => { load(); }, [load]);
 
-  const rows: Array<[string, keyof any, 'pct']> = [
-    ['PIX', 'pix_fee', 'pct'], ['Boleto', 'bank_slip_fee', 'pct'], ['Cartão de débito', 'debit_fee', 'pct'],
-    ['Cartão de crédito à vista', 'credit_fee', 'pct'], ['Cartão de crédito parcelado', 'credit_installment_fee', 'pct'],
-    ['Antecipação', 'anticipation_fee', 'pct'],
-  ];
-
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
@@ -59,25 +54,7 @@ export function NectaFeesPage({ companyId }: Props) {
       {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : plans.length === 0 ? (
         <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>Nenhum plano de taxas definido para sua empresa ainda. Fale com o administrador.</AlertDescription></Alert>
       ) : plans.map(p => (
-        <Card key={p.id}>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              {p.name}
-              {p.is_live ? <Badge variant="secondary">Ao vivo</Badge> : (p.company_id == null && <Badge variant="outline">Padrão</Badge>)}
-            </CardTitle>
-            {p.description && <CardDescription>{p.description}</CardDescription>}
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader><TableRow><TableHead>Forma de recebimento</TableHead><TableHead className="text-right">Taxa</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {rows.map(([label, key]) => (
-                  <TableRow key={String(key)}><TableCell>{label}</TableCell><TableCell className="text-right font-medium">{pct(p[key as string])}</TableCell></TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <NectaFeePlanCard key={p.id} plan={p} />
       ))}
     </div>
   );

@@ -119,7 +119,18 @@ export async function provisionSellerCredentials(
     throw new Error('Estabelecimento sem vínculo na Necta — informe/importe o ID do estabelecimento antes de gerar a credencial de cobrança.');
   }
   const name = `TAI Finance — ${(establishment.trade_name || establishment.legal_name || 'Estabelecimento').slice(0, 60)}`;
-  const created = await nectaRequest('/api-tokens', 'POST', { name, sellerId }, undefined, marketplaceCreds());
+  let created: any;
+  try {
+    created = await nectaRequest('/api-tokens', 'POST', { name, sellerId }, undefined, marketplaceCreds());
+  } catch (e) {
+    const msg = (e as Error).message || '';
+    if (msg.includes('[403]') || /role not found|forbidden/i.test(msg)) {
+      throw new Error(
+        'A chave do marketplace na Pagando.net não tem permissão para gerar tokens automáticos (403 — Role not found). Solicite à Pagando.net a liberação dessa permissão ou cadastre a credencial da empresa em Pagamentos → Cadastro → Credenciais de cobrança.',
+      );
+    }
+    throw e;
+  }
   const clientSecret = created?.clientSecret;
   const secretKey = created?.secretKey;
   if (!clientSecret || !secretKey) throw new Error('A Necta não devolveu o par clientSecret/secretKey do token do seller.');

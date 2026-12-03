@@ -3,7 +3,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { receivablesAgenda, settlementComposition } from './finance.ts';
 import {
-  companyCredentials, marketplaceCreds, nectaBaseUrl, nectaRequest, nectaToken, provisionSellerCredentials,
+  type NectaCreds, companyCredentials, marketplaceCreds, nectaBaseUrl, nectaRequest, nectaToken, provisionSellerCredentials,
   resolveCompanySellerId, saveCompanyCredentials, sellerCredentials,
 } from '../_shared/nectaSeller.ts';
 import { syncCompanyLedger } from '../_shared/nectaLedger.ts';
@@ -888,23 +888,18 @@ Deno.serve(async (req) => {
         }
       }
 
-      let creds = await companyCredentials(admin, companyId);
+      let creds: NectaCreds | null = null;
+      try {
+        creds = await companyCredentials(admin, companyId);
+      } catch {
+        creds = null;
+      }
       let marketplaceSellerId: string | null = null;
       if (!creds) {
-        const { data: est } = await admin.from('necta_establishments')
-          .select('necta_establishment_id')
-          .eq('company_id', companyId)
-          .not('necta_establishment_id', 'is', null)
-          .order('is_own_profile', { ascending: false })
-          .order('updated_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (est?.necta_establishment_id) {
-          creds = await sellerCredentials(admin, est.necta_establishment_id);
-          if (!creds) {
-            creds = marketplaceCreds();
-            marketplaceSellerId = est.necta_establishment_id;
-          }
+        const fallbackSellerId = await resolveCompanySellerId(admin, companyId);
+        if (fallbackSellerId) {
+          creds = marketplaceCreds();
+          marketplaceSellerId = fallbackSellerId;
         }
       }
       if (!creds) {
@@ -1309,9 +1304,15 @@ Deno.serve(async (req) => {
         _company_id: company_id,
       });
       if (!hasAccess) return json({ error: 'Sem acesso a esta empresa.' }, 403);
-      creds = await companyCredentials(admin, company_id);
+      let credError: string | null = null;
+      try {
+        creds = await companyCredentials(admin, company_id);
+      } catch (e) {
+        credError = (e as Error).message;
+        creds = null;
+      }
       if (!creds) {
-        const message = 'Esta empresa ainda não tem credencial de cobrança cadastrada.';
+        const message = credError || 'Esta empresa ainda não tem credencial de cobrança cadastrada.';
         // Em leitura, não é erro: devolvemos vazio para a tela seguir exibindo
         // os dados locais (sem estourar exceção no navegador).
         if (method === 'GET') {

@@ -297,6 +297,17 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (input?.action === 'clear_company_credentials') {
+      const companyId = String(input?.company_id ?? '');
+      const { data: company } = await admin.from('companies').select('id').eq('id', companyId).maybeSingle();
+      if (!company) return json({ error: 'Empresa não encontrada' }, 404);
+      if (!(await hasCompanyAccess(companyId))) return json({ error: 'Sem acesso a esta empresa.' }, 403);
+      const { error: delErr } = await admin.from('necta_company_credentials').delete().eq('company_id', companyId);
+      if (delErr) return json({ error: delErr.message }, 400);
+      await admin.from('companies').update({ necta_credentials_at: null }).eq('id', companyId);
+      return json({ ok: true });
+    }
+
     // ------------------- lista os sellers da Necta (tolerante à falha da rota)
     const listSellers = async (): Promise<any[]> => {
       try {

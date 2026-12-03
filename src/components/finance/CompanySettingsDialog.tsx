@@ -23,7 +23,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { Loader2, QrCode, MessageSquare, Building2, Wrench, ArrowLeft, ChevronRight } from 'lucide-react';
+import { Loader2, QrCode, MessageSquare, Building2, Wrench, ArrowLeft, ChevronRight, KeyRound, CheckCircle2, Trash2 } from 'lucide-react';
 import { NectaRegistrationPage } from '@/components/payments/NectaRegistrationPage';
 import { normalizePixKey, validatePixKey, type PixKeyType } from '@/lib/pixUtils';
 
@@ -96,7 +96,10 @@ export function CompanySettingsContent({
   const [anticipationModuleEnabled, setAnticipationModuleEnabled] = useState(false);
   const [bankDigitalModuleEnabled, setBankDigitalModuleEnabled] = useState(false);
   const [paymentsModuleEnabled, setPaymentsModuleEnabled] = useState(false);
-  const [nectaMirrorEnabled, setNectaMirrorEnabled] = useState(false);
+  const [nectaCredentialsAt, setNectaCredentialsAt] = useState<string | null>(null);
+  const [nectaClientSecret, setNectaClientSecret] = useState('');
+  const [nectaSecretKey, setNectaSecretKey] = useState('');
+  const [removingCredentials, setRemovingCredentials] = useState(false);
 
   // Reset picked when picker mode is re-entered
   useEffect(() => {
@@ -160,7 +163,9 @@ export function CompanySettingsContent({
         setAnticipationModuleEnabled(!!d.anticipation_module_enabled);
         setBankDigitalModuleEnabled(!!d.bank_digital_module_enabled);
         setPaymentsModuleEnabled(!!d.payments_module_enabled);
-        setNectaMirrorEnabled(!!d.necta_mirror_enabled);
+        setNectaCredentialsAt(d.necta_credentials_at || null);
+        setNectaClientSecret('');
+        setNectaSecretKey('');
       }
     } catch (error) {
       console.error('Error loading company settings:', error);
@@ -171,6 +176,12 @@ export function CompanySettingsContent({
 
   const handleSave = async () => {
     if (!effectiveCompanyId) return;
+    const cs = nectaClientSecret.trim();
+    const sk = nectaSecretKey.trim();
+    if (paymentsModuleEnabled && ((cs && !sk) || (!cs && sk))) {
+      toast.error('Informe tanto a Client Secret quanto a Secret Key, ou deixe ambos em branco.');
+      return;
+    }
     setSaving(true);
     try {
       const { error } = await supabase
@@ -185,20 +196,38 @@ export function CompanySettingsContent({
           anticipation_module_enabled: anticipationModuleEnabled,
           bank_digital_module_enabled: bankDigitalModuleEnabled,
           payments_module_enabled: paymentsModuleEnabled,
-          necta_mirror_enabled: nectaMirrorEnabled,
         } as any)
         .eq('id', effectiveCompanyId);
 
 
       if (error) throw error;
 
-      // Só cria a conta espelho "Conta Necta" quando o toggle específico está ligado (idempotente).
-      if (nectaMirrorEnabled) {
+      // Cria a conta espelho "Conta Pagando.net" automaticamente quando o módulo está ligado (idempotente).
+      if (paymentsModuleEnabled) {
         const { error: mirrorError } = await (supabase as any)
           .rpc('ensure_necta_mirror_account', { _company_id: effectiveCompanyId });
         if (mirrorError) {
           console.error('Error provisioning Necta mirror account:', mirrorError);
           toast.warning(`Configurações salvas, mas a Conta ${paymentsBrandName()} não pôde ser criada agora.`);
+        }
+
+        if (cs && sk) {
+          const { data: credData, error: credError } = await supabase.functions.invoke('necta-api', {
+            body: {
+              action: 'set_company_credentials',
+              company_id: effectiveCompanyId,
+              client_secret: cs,
+              secret_key: sk,
+            },
+          });
+          if (credError || credData?.error) {
+            const msg = credData?.error || credError?.message || 'Não foi possível validar as chaves de API.';
+            toast.error(msg);
+            return;
+          }
+          setNectaCredentialsAt(new Date().toISOString());
+          setNectaClientSecret('');
+          setNectaSecretKey('');
         }
       }
 
@@ -210,6 +239,26 @@ export function CompanySettingsContent({
       toast.error('Erro ao salvar configurações');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRemoveCredentials = async () => {
+    if (!effectiveCompanyId) return;
+    setRemovingCredentials(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('necta-api', {
+        body: { action: 'clear_company_credentials', company_id: effectiveCompanyId },
+      });
+      if (error || data?.error) {
+        toast.error(data?.error || error?.message || 'Erro ao remover chaves de API');
+        return;
+      }
+      setNectaCredentialsAt(null);
+      setNectaClientSecret('');
+      setNectaSecretKey('');
+      toast.success('Chaves de API removidas.');
+    } finally {
+      setRemovingCredentials(false);
     }
   };
 
@@ -441,31 +490,71 @@ export function CompanySettingsContent({
                     <PaymentsBrandName />
                   </Label>
                   <p className="text-sm text-muted-foreground">
-                    Habilita o módulo de meios de pagamento via <PaymentsBrandName />: cadastro/homologação do estabelecimento, cobranças (PIX, boleto, cartão e link), acompanhamento das transações e reflexo automático na gestão financeira.
-
+                    Habilita meios de pagamento via <PaymentsBrandName /> (cobranças, vendas e extrato) e ativa automaticamente a Conta <PaymentsBrandName /> espelhada na gestão financeira. Ao desligar, menus e conta são ocultados sem apagar dados.
                   </p>
                 </div>
                 <Switch checked={paymentsModuleEnabled} onCheckedChange={setPaymentsModuleEnabled} />
               </div>
-            </div>
-            <div className="rounded-lg border border-border p-4 space-y-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <Label className="text-base flex items-center gap-2">
-                    <Wrench className="w-4 h-4" />
-                    Conta <PaymentsBrandName /> espelhada
-                  </Label>
-                  <p className="text-sm text-muted-foreground">
-                    Cria a conta gráfica "Conta <PaymentsBrandName />" na gestão financeira, somente leitura, com saldo, extrato e cobranças vindos do gateway. Ao desligar, a conta deixa de aparecer nas telas financeiras sem apagar nada.
+              {paymentsModuleEnabled && (
+                <div className="pt-3 border-t border-border space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label className="text-sm font-medium flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5" />
+                      Chaves de API (opcional)
+                    </Label>
+                    {nectaCredentialsAt && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Validada em {new Date(nectaCredentialsAt).toLocaleDateString('pt-BR')}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                          onClick={handleRemoveCredentials}
+                          disabled={removingCredentials || saving}
+                        >
+                          {removingCredentials ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5 mr-1" />}
+                          Remover
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="necta-client-secret" className="text-xs text-muted-foreground">
+                        Client Secret (API Key)
+                      </Label>
+                      <Input
+                        id="necta-client-secret"
+                        type="password"
+                        autoComplete="off"
+                        placeholder={nectaCredentialsAt ? '•••••••• (digite para substituir)' : 'Cole o Client Secret'}
+                        value={nectaClientSecret}
+                        onChange={(e) => setNectaClientSecret(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="necta-secret-key" className="text-xs text-muted-foreground">
+                        Secret Key
+                      </Label>
+                      <Input
+                        id="necta-secret-key"
+                        type="password"
+                        autoComplete="off"
+                        placeholder={nectaCredentialsAt ? '•••••••• (digite para substituir)' : 'Cole a Secret Key'}
+                        value={nectaSecretKey}
+                        onChange={(e) => setNectaSecretKey(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Opcional: se não preencher, o sistema usa o vínculo automático da empresa. As chaves são validadas ao salvar e nunca voltam a ser exibidas.
                   </p>
-                  {!paymentsModuleEnabled && (
-                    <p className="text-sm text-amber-600">
-                      Requer o módulo Pagamentos ativo para receber dados.
-                    </p>
-                  )}
                 </div>
-                <Switch checked={nectaMirrorEnabled} onCheckedChange={setNectaMirrorEnabled} />
-              </div>
+              )}
             </div>
           </TabsContent>
         )}

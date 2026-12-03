@@ -28,10 +28,10 @@ export function useCompanyNectaMirrorFlag(companyId: string | null) {
     setLoading(true);
     const { data } = await (supabase as any)
       .from('companies')
-      .select('necta_mirror_enabled')
+      .select('payments_module_enabled')
       .eq('id', companyId)
       .maybeSingle();
-    setEnabled(!!data?.necta_mirror_enabled);
+    setEnabled(!!data?.payments_module_enabled);
     setLoading(false);
   }, [companyId]);
   useEffect(() => { refetch(); }, [refetch]);

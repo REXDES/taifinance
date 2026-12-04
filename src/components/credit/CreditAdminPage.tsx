@@ -23,9 +23,12 @@ interface Props { companyId: string }
 export function CreditAdminPage({ companyId }: Props) {
   const { companies } = useCompanies();
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(companyId);
-  useEffect(() => { setSelectedCompanyId(companyId); }, [companyId]);
+  useEffect(() => {
+    if (companyId) setSelectedCompanyId(companyId);
+    else if (!selectedCompanyId && companies.length > 0) setSelectedCompanyId(companies[0].id);
+  }, [companyId, companies]);
 
-  const { rules, loading, save } = useCreditRules(selectedCompanyId);
+  const { rules, loading, isInheritedFromDefault, save } = useCreditRules(selectedCompanyId);
   const [draft, setDraft] = useState(rules);
   const [saving, setSaving] = useState(false);
 
@@ -39,6 +42,9 @@ export function CreditAdminPage({ companyId }: Props) {
   if (loading || !draft) {
     return <div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 animate-spin" /></div>;
   }
+
+  const selectedCompanyName = companies.find((c) => c.id === selectedCompanyId)?.name || 'esta empresa';
+  const hasChanges = JSON.stringify(draft) !== JSON.stringify(rules);
 
   const updateBand = (idx: number, patch: Partial<ScoreBand>) => {
     const next = [...draft.score_bands];
@@ -79,8 +85,8 @@ export function CreditAdminPage({ companyId }: Props) {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6 max-w-5xl pb-20">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Gestão de Crédito — Configuração</h1>
           <p className="text-sm text-muted-foreground">Configure o provedor, motor de decisão e encargos do módulo.</p>
@@ -94,23 +100,36 @@ export function CreditAdminPage({ companyId }: Props) {
       <GlobalConsultationsUsageCard />
 
       <Card>
-        <CardContent className="pt-4">
-          <div className="flex flex-col md:flex-row md:items-center gap-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Building2 className="w-4 h-4 text-primary" />
-              Empresa cliente para configuração:
+        <CardContent className="pt-4 space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-col md:flex-row md:items-center gap-3">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <Building2 className="w-4 h-4 text-primary" />
+                Empresa cliente para configuração:
+              </div>
+              <Select value={selectedCompanyId} onValueChange={setSelectedCompanyId}>
+                <SelectTrigger className="md:w-80"><SelectValue placeholder="Selecione a empresa" /></SelectTrigger>
+                <SelectContent>
+                  {companies.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-            <Select value={selectedCompanyId} onValueChange={setSelectedCompanyId}>
-              <SelectTrigger className="md:w-80"><SelectValue placeholder="Selecione a empresa" /></SelectTrigger>
-              <SelectContent>
-                {companies.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground md:ml-2">
+            <Button onClick={handleSave} disabled={saving} size="sm">
+              {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Salvar para {selectedCompanyName}
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>
               As abas <strong>Motor</strong>, <strong>Encargos</strong> e <strong>IA &amp; Contrato</strong> abaixo são salvas por empresa — cada cliente possui sua própria política.
-            </p>
+            </span>
+            {isInheritedFromDefault && (
+              <Badge variant="outline" className="text-xs font-normal">
+                Usando padrão Tai Participações — clique em salvar para gravar nesta empresa
+              </Badge>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -618,6 +637,12 @@ export function CreditAdminPage({ companyId }: Props) {
               </Button>
             </CardContent>
           </Card>
+          <div className="flex justify-end">
+            <Button onClick={handleSave} disabled={saving}>
+              {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Salvar configurações de {selectedCompanyName}
+            </Button>
+          </div>
         </TabsContent>
 
         <TabsContent value="encargos" className="space-y-4 mt-4">
@@ -630,6 +655,12 @@ export function CreditAdminPage({ companyId }: Props) {
               <Field label="Parcela mínima (R$)" step={1} value={draft.parcela_minima} onChange={(v) => setDraft({ ...draft, parcela_minima: v })} />
             </CardContent>
           </Card>
+          <div className="flex justify-end">
+            <Button onClick={handleSave} disabled={saving}>
+              {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Salvar configurações de {selectedCompanyName}
+            </Button>
+          </div>
         </TabsContent>
 
         <TabsContent value="ia" className="space-y-4 mt-4">
@@ -657,8 +688,28 @@ export function CreditAdminPage({ companyId }: Props) {
                 placeholder="Ex: 1. O CONTRATANTE compromete-se a quitar as parcelas nas datas acordadas..." />
             </CardContent>
           </Card>
+          <div className="flex justify-end">
+            <Button onClick={handleSave} disabled={saving}>
+              {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Salvar configurações de {selectedCompanyName}
+            </Button>
+          </div>
         </TabsContent>
       </Tabs>
+
+      {(hasChanges || isInheritedFromDefault) && (
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card/95 backdrop-blur px-4 py-3 shadow-lg">
+          <p className="text-sm text-foreground">
+            {hasChanges
+              ? <>Há alterações não salvas para <strong>{selectedCompanyName}</strong>.</>
+              : <>Parâmetros herdados da <strong>Tai Participações</strong> para <strong>{selectedCompanyName}</strong>.</>}
+          </p>
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+            Salvar configurações
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -331,9 +331,10 @@ export function useCompanyFinancierFlag(companyId: string | null) {
 export function useCreditRules(companyId: string | null) {
   const [rules, setRules] = useState<CreditRules | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isInheritedFromDefault, setIsInheritedFromDefault] = useState(false);
 
   const refetch = useCallback(async () => {
-    if (!companyId) { setRules(null); setLoading(false); return; }
+    if (!companyId) { setRules(null); setIsInheritedFromDefault(false); setLoading(false); return; }
     setLoading(true);
     const { data, error } = await (supabase as any)
       .from('credit_rules')
@@ -348,8 +349,29 @@ export function useCreditRules(companyId: string | null) {
         ...(data as any),
         company_id: companyId,
       } as CreditRules);
+      setIsInheritedFromDefault(false);
     } else {
-      setRules({ ...DEFAULT_RULES, company_id: companyId });
+      // Herda a configuração padrão da Tai Participações quando a empresa ainda não possui regras salvas
+      let inheritedBase: Partial<CreditRules> = {};
+      const { data: taiCompany } = await (supabase as any)
+        .from('companies')
+        .select('id')
+        .ilike('name', '%tai participa%')
+        .limit(1)
+        .maybeSingle();
+      if (taiCompany?.id && taiCompany.id !== companyId) {
+        const { data: taiRules } = await (supabase as any)
+          .from('credit_rules')
+          .select('*')
+          .eq('company_id', taiCompany.id)
+          .maybeSingle();
+        if (taiRules) {
+          const { id: _id, created_at: _c, updated_at: _u, company_id: _cid, ...rest } = taiRules as any;
+          inheritedBase = rest;
+        }
+      }
+      setRules({ ...DEFAULT_RULES, ...inheritedBase, company_id: companyId } as CreditRules);
+      setIsInheritedFromDefault(true);
     }
     setLoading(false);
   }, [companyId]);
@@ -358,7 +380,8 @@ export function useCreditRules(companyId: string | null) {
 
   const save = async (next: CreditRules) => {
     if (!companyId) return false;
-    const payload = { ...next, company_id: companyId };
+    const { id: _id, created_at: _c, updated_at: _u, ...cleanNext } = next as any;
+    const payload = { ...cleanNext, company_id: companyId };
     const { error } = await (supabase as any)
       .from('credit_rules')
       .upsert(payload, { onConflict: 'company_id' });
@@ -367,12 +390,12 @@ export function useCreditRules(companyId: string | null) {
       toast.error('Erro ao salvar regras: ' + error.message);
       return false;
     }
-    toast.success('Regras salvas');
+    toast.success('Configurações de crédito salvas');
     await refetch();
     return true;
   };
 
-  return { rules, loading, refetch, save };
+  return { rules, loading, isInheritedFromDefault, refetch, save };
 }
 
 export function useCreditApplications(companyId: string | null) {

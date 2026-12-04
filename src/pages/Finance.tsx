@@ -520,7 +520,7 @@ const Finance = () => {
       case 'machines-movements':
         return machinesEnabled ? <MachineMovementsReportPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'credit-admin':
-        return creditEnabled ? <CreditAdminPage companyId={selectedCompanyId} /> : dashboardFallback;
+        return (effectiveMode === 'admin' || creditEnabled) ? <CreditAdminPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'credit-applications':
         return creditEnabled ? <CreditApplicationsPage companyId={selectedCompanyId} /> : dashboardFallback;
       case 'credit-anticipation':
